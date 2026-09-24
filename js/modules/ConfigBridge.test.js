@@ -25,6 +25,17 @@ describe('maskSectionString', () => {
       .toBe('magnitude,hd-bet:128x128x64,signal-erode,erode:2');
   });
 
+  test('passes the rodent generators through as qsmxt ops', () => {
+    // Both mouse paths are ordinary qsmxt-config mask ops, so the printed command reproduces
+    // the mask and the methods text describes it — no special-casing on this side.
+    expect(maskSectionString(['rs2-net'], 'combined')).toBe('magnitude,rs2-net');
+    expect(maskSectionString(['rs2-net:tta'], 'combined')).toBe('magnitude,rs2-net:tta');
+    // Mouse BET is `bet` with the voxel scaling qsmxt-config parses back to the same op.
+    expect(maskSectionString(['bet:0.5:scale=10'], 'combined')).toBe('magnitude,bet:0.5:scale=10');
+    // Refinements still follow a DL generator, as they do for HD-BET.
+    expect(maskSectionString(['rs2-net', 'erode:1'], 'combined')).toBe('magnitude,rs2-net,erode:1');
+  });
+
   test('passes signal-gated erosion through in order', () => {
     // qsmxt parses a bare `signal-erode` as qsm-core's defaults (the QSM-CI setting).
     expect(maskSectionString(['bet:0.50', 'signal-erode'], 'combined'))

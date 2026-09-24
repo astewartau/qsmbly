@@ -2,7 +2,7 @@ import { MaskAlignmentSession } from './modules/mask/MaskAlignment.js';
 // Import extracted utility modules
 import { estimateHdBetPatches } from './modules/HdBetEstimate.js';
 import { createThresholdMask } from './modules/mask/ThresholdUtils.js';
-import { MOUSE_BET_DEFAULTS, looksLikeRodentFov, fieldOfViewMm, voxelScaleMethodsNote, insertBetMethodsNote, replaceMaskingSentence, RS2_NET_METHODS } from './modules/mask/RodentMask.js';
+import { MOUSE_BET_DEFAULTS, looksLikeRodentFov, fieldOfViewMm } from './modules/mask/RodentMask.js';
 import {
   parseNiftiHeader,
   isGzipped,
@@ -98,7 +98,6 @@ class QSMApp {
     // Mouse BET: the same BET, run on voxel sizes scaled up to human brain dimensions
     this.mouseBetSettings = { ...MOUSE_BET_DEFAULTS };
     this.betMode = 'human';     // which settings the shared BET modal is editing
-    this.maskVoxelScale = 1;    // voxel scale the current BET mask was generated with
 
     // Mask preparation settings from config
     this.maskPrepSettings = { ...cfg.MASK_PREP_DEFAULTS, prepared: false };
@@ -3495,11 +3494,12 @@ class QSMApp {
    * Delegates to MaskController
    */
   async runBET(betSettings = this.betSettings) {
-    // Track BET as mask generator. The qsmxt op has no voxel scaling, so Mouse BET records the
-    // same `bet:<fi>` and the scale is noted separately (see showCommandPreview).
+    // Track BET as mask generator. Mouse BET's voxel scaling is part of the qsmxt op
+    // (`bet:<fi>:scale=<s>`), so the command preview and methods text follow from the history
+    // like every other op — nothing to describe separately.
     const fi = betSettings?.fractionalIntensity ?? 0.5;
-    this.maskOpsHistory = [`bet:${fi}`];
-    this.maskVoxelScale = betSettings?.voxelScale || 1;
+    const scale = betSettings?.voxelScale || 1;
+    this.maskOpsHistory = [scale === 1 ? `bet:${fi}` : `bet:${fi}:scale=${scale}`];
 
     // Disable threshold slider since user chose BET-based masking
     this.setThresholdSliderEnabled(false);
@@ -3887,12 +3887,9 @@ class QSMApp {
 
     this.updateOutput('Starting RS2-Net mouse brain extraction...');
     if (await this.runRs2NetMask(this.rs2NetSettings)) {
-      // qsmxt has no RS2-Net op, so — like an uploaded mask — the history starts empty and the
-      // command preview flags the mask as made here. `dlMaskGenerator` is only honoured while
-      // this exact history array is current: every generator assigns a fresh one, refinements
-      // push onto it.
-      this.maskOpsHistory = [];
-      this.dlMaskGenerator = { id: 'rs2-net', history: this.maskOpsHistory };
+      // Recorded as the qsmxt mask op, like HD-BET: the command preview, the methods text and
+      // its citation all come from qsmxt-config parsing this spec.
+      this.maskOpsHistory = [`rs2-net${this.rs2NetSettings.tta ? ':tta' : ''}`];
       await this.displayCurrentMask();
       this.updateOutput('RS2-Net mask created');
     }
@@ -4002,31 +3999,15 @@ class QSMApp {
     if (!worker) { if (cmdEl) cmdEl.textContent = 'ERROR: Worker not available'; return; }
 
     const maskSection = maskSectionString(this.maskOpsHistory, maskSource);
-    // Mouse BET's voxel scaling has no qsmxt equivalent: flag it in the command, and describe it
-    // in the methods text.
-    const scaled = this.maskOpsHistory[0]?.startsWith('bet:') && this.maskVoxelScale !== 1;
-    const rs2 = this.dlMaskGenerator?.id === 'rs2-net' && this.dlMaskGenerator.history === this.maskOpsHistory;
-    let scaleNote = '';
-    let scaleComment = '';
-    if (scaled) {
-      scaleNote = voxelScaleMethodsNote(this.maskVoxelScale);
-      scaleComment = `# Note: the mask was made with Mouse BET (voxel sizes x${this.maskVoxelScale}), which qsmxt\n`
-        + `# cannot reproduce; scale the header voxel sizes (e.g. fslchpixdim) or pass the mask instead.\n`;
-    } else if (rs2) {
-      scaleComment = `# Note: the mask was made with RS2-Net in QSMbly, which qsmxt cannot run;\n`
-        + `# download it from Results and pass it to qsmxt as an existing mask.\n`;
-    }
     const handler = (e) => {
       if (e.data.type === 'commandResult') {
-        if (cmdEl) cmdEl.textContent = e.data.error ? `ERROR: ${e.data.error}` : scaleComment + e.data.result;
+        if (cmdEl) cmdEl.textContent = e.data.error ? `ERROR: ${e.data.error}` : e.data.result;
       } else if (e.data.type === 'methodsResult') {
         if (e.data.error) {
           if (methodsRaw) methodsRaw.textContent = `ERROR: ${e.data.error}`;
           if (methodsRendered) methodsRendered.innerHTML = '<em>Could not generate the methods section.</em>';
         } else {
-          const raw = rs2
-            ? replaceMaskingSentence(e.data.result, RS2_NET_METHODS.sentence, RS2_NET_METHODS.reference)
-            : insertBetMethodsNote(e.data.result, scaleNote);
+          const raw = e.data.result;
           if (methodsRaw) methodsRaw.textContent = raw;
           if (methodsRendered) methodsRendered.innerHTML = renderMarkdown(raw);
         }
