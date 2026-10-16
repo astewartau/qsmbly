@@ -1,6 +1,7 @@
 /**
  * The seams for the Pipeline and Command tabs: the run's graph (qsmxt-engine
- * `pipeline_graph::pipeline_graph` and `PipelineGraph::to_mermaid`), its `qsmxt run` command
+ * `pipeline_graph::pipeline_graph` and `PipelineGraph::to_mermaid`), its methods text sentence by
+ * sentence (`methods::methods_structured`, for "QSMbly"), its `qsmxt run` command
  * (`generate_command`), its settings file (`PipelineConfig::to_toml_selected`) and reading a
  * settings file back (`PipelineConfig::from_toml_migrating`).
  *
@@ -8,8 +9,8 @@
  * use is {@link recordedProviders}: the engine's answers for the configs it recorded
  * (fixtures/graphs.json, written by scripts/next-schema-fixtures.mjs). Swapping in the engine is
  * one change in main.js. The bindings already have `generate_command_wasm` and
- * `config_json_to_toml_selected_wasm`; the graph and reading a settings file need bindings of
- * `pipeline_graph` and `from_toml_migrating`.
+ * `config_json_to_toml_selected_wasm`; the graph, the methods and reading a settings file need
+ * bindings of `pipeline_graph`, `methods_structured` and `from_toml_migrating`.
  *
  * TEMPORARY: recordedProviders. For a config the engine did not record it answers with the
  * nearest recorded one (the command: the recorded flags of each changed choice, put together) and
@@ -50,13 +51,27 @@
  * @property {GraphItem[]} items
  * @property {boolean} two_pass
  *
+ * @typedef {object} MethodsSentence - qsmxt-engine `methods::Sentence`
+ * @property {string} text
+ * @property {string[]} steps - the graph's boxes it describes, by node id (none, or several)
+ * @property {string[]} citations - reference keys
+ *
+ * @typedef {{ key: string, text: string }} MethodsReference - `text` is Markdown
+ *
+ * @typedef {object} Methods - qsmxt-engine `methods::Methods`
+ * @property {MethodsSentence[]} sentences - joined by spaces, they are the paragraph
+ * @property {MethodsReference[]} references - in the order the sentences first cite them
+ *
  * @typedef {{ graph: PipelineGraph, mermaid: string, approximate?: boolean }} GraphResult
+ * @typedef {{ methods: Methods, approximate?: boolean }} MethodsResult
  * @typedef {{ command: string, approximate?: boolean }} CommandResult
  * @typedef {{ toml: string, approximate?: boolean }} TomlResult
  * @typedef {{ config: PipelineConfig, warnings: string[] }} ImportResult
  *
  * @typedef {object} Providers
  * @property {(config: PipelineConfig, facts: ScanFacts) => Promise<GraphResult>} graph
+ * @property {(config: PipelineConfig, facts: ScanFacts) => Promise<MethodsResult>} methods - the
+ *   methods text of a run of `config` on the scan, each sentence with the graph's boxes it describes
  * @property {(config: PipelineConfig) => Promise<CommandResult>} command - `qsmxt run <bids_dir> …`
  * @property {(config: PipelineConfig) => Promise<TomlResult>} toml - the settings file
  * @property {(text: string) => Promise<ImportResult>} importToml - rejects with the reason a file
@@ -70,6 +85,7 @@
  * @property {number[]} nodes - into `nodes`
  * @property {[string, string, number][]} edges - from, to, items (into `lists`)
  * @property {number[]} mermaid - lines
+ * @property {number[]} methods - sentences (into `sentences`)
  * @property {string} command
  * @property {number[]} toml - [start, deleted, ...added lines]: the span of `base` it replaces
  *
@@ -78,6 +94,8 @@
  * @property {GraphNode[]} nodes
  * @property {string[][]} lists
  * @property {string[]} lines
+ * @property {MethodsSentence[]} sentences
+ * @property {Record<string, string>} references - each cited work's text, by key
  * @property {number[]} base - the browser profile's settings file
  * @property {RecordedEntry[]} entries - entries[0] is the browser profile's
  * @property {({ text: string, error: string } | { text: string, changes: [string, unknown][], warnings: string[] })[]} imports
@@ -176,6 +194,12 @@ export function recordedProviders(recorded, defaults) {
     async graph(config, facts) {
       const { entry, approximate } = lookup(config, facts);
       return { graph: graphOf(entry), mermaid: lines(entry.mermaid).join('\n'), ...(approximate ? { approximate } : {}) };
+    },
+    async methods(config, facts) {
+      const { entry, approximate } = lookup(config, facts);
+      const sentences = entry.methods.map((i) => recorded.sentences[i]);
+      const keys = [...new Set(sentences.flatMap((st) => st.citations))];
+      return { methods: { sentences, references: keys.map((k) => ({ key: k, text: recorded.references[k] })) }, ...(approximate ? { approximate } : {}) };
     },
     async command(config) {
       const { entry, changes, approximate } = lookup(config);

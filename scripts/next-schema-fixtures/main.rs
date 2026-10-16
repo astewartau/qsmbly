@@ -16,7 +16,7 @@
 //                        "forced": {path: by | null} }, ...],   // only the ones that change something
 //           "exact": [View | { "error" }, ...],
 //           "plans": [Plan (steps with name and label) | { "error" }, ...], "mask": {...},
-//           "graphs": [{ "graph": PipelineGraph, "mermaid", "command", "toml" } | { "error" }, ...],
+//           "graphs": [{ "graph": PipelineGraph, "mermaid", "methods": Methods, "command", "toml" } | { "error" }, ...],
 //           "imports": [{ "config": PipelineConfig, "warnings": [..] } | { "error" }, ...] }
 use qsmxt_engine::schema::{self, SettingView, ViewFacts};
 use qsmxt_engine::{PipelineConfig, MaskOp, MaskThresholdMethod};
@@ -139,6 +139,7 @@ fn main() {
         json!({
             "graph": graph,
             "mermaid": graph.to_mermaid(),
+            "methods": qsmxt_engine::methods::methods_structured(&config, &plan, "QSMbly"),
             "command": qsmxt_engine::generate_command(&config),
             "toml": toml,
         })

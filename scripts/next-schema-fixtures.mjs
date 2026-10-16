@@ -21,9 +21,11 @@
 //   the tests use.
 // - js/next/fixtures/graphs.json: for the browser profile, each basic switch or method on its own
 //   and the configs the tests use, on the example scan: `pipeline_graph` and its `to_mermaid()`,
-//   `generate_command` and `to_toml_selected()`; and `from_toml_migrating` on each of those
-//   settings files and on a few broken ones. They back js/next/exports.js (the Pipeline and
-//   Command tabs) until the bindings export the graph and TOML import.
+//   `methods::methods_structured` (the methods text sentence by sentence, each with the boxes
+//   it describes, for "QSMbly"), `generate_command` and `to_toml_selected()`; and
+//   `from_toml_migrating` on each of those settings files and on a few broken ones. They back
+//   js/next/exports.js (the Pipeline and Command tabs) until the bindings export the graph, the
+//   methods and TOML import.
 //
 // CARGO_TARGET_DIR is passed through to cargo (by default the temporary crate's own target/,
 // deleted afterwards). The script also checks the composed views against the engine on random
@@ -266,9 +268,10 @@ try {
 }
 
 /**
- * graphs.json: each request's graph, Mermaid, command and settings file. Nodes, the item lists on
- * edges and text lines are stored once and referred to by index; each settings file is stored as
- * the lines it replaces in the browser profile's (one span). The settings files the tests use,
+ * graphs.json: each request's graph, Mermaid, methods, command and settings file. Nodes, the item
+ * lists on edges, text lines and methods sentences are stored once and referred to by index, and
+ * each work the methods cite once by its key; each settings file is stored as the lines it
+ * replaces in the browser profile's (one span). The settings files the tests use,
  * and a few broken ones, are read back, as their change from the browser profile.
  */
 function recordGraphs(requests, answers, browser) {
@@ -282,10 +285,14 @@ function recordGraphs(requests, answers, browser) {
   const nodes = table();
   const lists = table();
   const lines = table();
+  const sentences = table();
   const items = {};
+  /** @type {Record<string, string>} */
+  const references = {};
   const base = answers[0].toml.split('\n');
-  const entries = answers.map(({ graph, mermaid, command, toml }, i) => {
+  const entries = answers.map(({ graph, mermaid, methods, command, toml }, i) => {
     for (const it of graph.items) items[it.key] = it;
+    for (const r of methods.references) references[r.key] = r.text;
     const r = requests[i];
     return {
       ...(r.name ? { name: r.name } : {}),
@@ -295,6 +302,8 @@ function recordGraphs(requests, answers, browser) {
       nodes: graph.nodes.map((n) => nodes.add(n)),
       edges: graph.edges.map((e) => [e.from, e.to, lists.add(e.items)]),
       mermaid: mermaid.split('\n').map((l) => lines.add(l)),
+      // The references are the works the sentences cite, in the order they first cite them.
+      methods: methods.sentences.map((st) => sentences.add(st)),
       command,
       toml: span(base, toml.split('\n'), lines.add),
     };
@@ -310,7 +319,8 @@ function recordGraphs(requests, answers, browser) {
   const imports = texts.map((text, i) => (read[i].error
     ? { text, error: read[i].error }
     : { text, changes: configChanges(read[i].config, browser).map((c) => [c.path, c.to ?? null]), warnings: read[i].warnings }));
-  return { items, nodes: nodes.rows, lists: lists.rows, lines: lines.rows, base: base.map(lines.add), entries, imports };
+  return { items, nodes: nodes.rows, lists: lists.rows, lines: lines.rows, sentences: sentences.rows, references,
+    base: base.map(lines.add), entries, imports };
 }
 
 /** `next` as [start, deleted, ...added line indices]: the one span of `base` it replaces. */
