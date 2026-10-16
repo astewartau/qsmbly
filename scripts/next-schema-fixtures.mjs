@@ -19,6 +19,11 @@
 //   the view of the browser profile, of each basic switch or method on its own (the contexts), the
 //   change each other choice makes under each context (the deltas), and exact views of the configs
 //   the tests use.
+// - js/next/fixtures/graphs.json: for the browser profile, each basic switch or method on its own
+//   and the configs the tests use, on the example scan: `pipeline_graph` and its `to_mermaid()`,
+//   `generate_command` and `to_toml_selected()`; and `from_toml_migrating` on each of those
+//   settings files and on a few broken ones. They back js/next/exports.js (the Pipeline and
+//   Command tabs) until the bindings export the graph and TOML import.
 //
 // CARGO_TARGET_DIR is passed through to cargo (by default the temporary crate's own target/,
 // deleted afterwards). The script also checks the composed views against the engine on random
@@ -29,7 +34,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { recordedSettingsView } from '../js/next/settings-view.js';
-import { setPath } from '../js/next/store/session.js';
+import { setPath, configChanges } from '../js/next/store/session.js';
 import { recordedPlanner } from '../js/next/fixtures.js';
 
 const checkout = process.argv[2];
@@ -150,7 +155,16 @@ try {
     ...pairs.map((edits) => ({ edits, facts: scanFor(edits) })),
   ];
 
-  const res = ask({ facts, contexts, variants: variants.map((v) => [v.path, v.value]), exact: [...Object.values(exact), ...checks], plans: planRequests });
+  // The Pipeline and Command tabs (graphs.json): each context, the configs the tests use and the
+  // scan without magnitude.
+  const graphRequests = [
+    ...contexts.map((edits) => ({ edits, name: Object.entries(exact).find(([, e]) => key(e) === key(edits))?.[0] })),
+    ...Object.entries(exact).filter(([, edits]) => !contexts.some((c) => key(c) === key(edits))).map(([name, edits]) => ({ name, edits })),
+    ...Object.entries(planExact).map(([name, e]) => ({ name, edits: e.edits, scan: e.scan })),
+  ];
+
+  const res = ask({ facts, contexts, variants: variants.map((v) => [v.path, v.value]), exact: [...Object.values(exact), ...checks], plans: planRequests,
+    graphs: graphRequests.map((g) => ({ edits: g.edits, facts: scanFor(g.edits, g.scan) })) });
   const planOut = res.plans;
   const failedPlans = planOut.slice(0, contexts.length + Object.keys(planExact).length).filter((p) => p.error);
   if (failedPlans.length) throw new Error(`plans the engine could not make: ${failedPlans.map((p) => p.error).join('; ')}`);
@@ -241,12 +255,75 @@ try {
   });
   writeFileSync(join(out, 'settings-views.json'), JSON.stringify(recorded) + '\n');
   console.log('js/next/fixtures/settings-views.json');
+  writeFileSync(join(out, 'graphs.json'), JSON.stringify(recordGraphs(graphRequests, res.graphs, browser)) + '\n');
+  console.log('js/next/fixtures/graphs.json');
   const nativeDiffers = JSON.stringify(native) !== JSON.stringify(browser);
   console.log(`${settings.length} settings; ${recorded.contexts.length} contexts, ${variants.length} variants, ${recorded.deltas.length} deltas; browser profile ${nativeDiffers ? 'differs from' : 'equals'} QSMxT's defaults`);
   console.log(`composed views match the engine on ${agree} of ${tried} random configs`);
   console.log(`composed plans have the engine's steps on ${planAgree} of ${planTried} random pairs of choices`);
 } finally {
   if (!process.env.KEEP_CRATE) rmSync(crate, { recursive: true, force: true });
+}
+
+/**
+ * graphs.json: each request's graph, Mermaid, command and settings file. Nodes, the item lists on
+ * edges and text lines are stored once and referred to by index; each settings file is stored as
+ * the lines it replaces in the browser profile's (one span). The settings files the tests use,
+ * and a few broken ones, are read back, as their change from the browser profile.
+ */
+function recordGraphs(requests, answers, browser) {
+  const failed = answers.map((a, i) => [a, requests[i]]).filter(([a]) => a.error);
+  if (failed.length) throw new Error(`graphs the engine could not draw: ${failed.map(([a, r]) => `${JSON.stringify(r.edits)}: ${a.error}`).join('; ')}`);
+  const table = () => {
+    const rows = [];
+    const index = new Map();
+    return { rows, add: (v) => { const k = JSON.stringify(v); if (!index.has(k)) { index.set(k, rows.length); rows.push(v); } return index.get(k); } };
+  };
+  const nodes = table();
+  const lists = table();
+  const lines = table();
+  const items = {};
+  const base = answers[0].toml.split('\n');
+  const entries = answers.map(({ graph, mermaid, command, toml }, i) => {
+    for (const it of graph.items) items[it.key] = it;
+    const r = requests[i];
+    return {
+      ...(r.name ? { name: r.name } : {}),
+      edits: r.edits,
+      ...(r.scan ? { scan: r.scan } : {}),
+      two_pass: graph.two_pass,
+      nodes: graph.nodes.map((n) => nodes.add(n)),
+      edges: graph.edges.map((e) => [e.from, e.to, lists.add(e.items)]),
+      mermaid: mermaid.split('\n').map((l) => lines.add(l)),
+      command,
+      toml: span(base, toml.split('\n'), lines.add),
+    };
+  });
+  // Settings files read back: the tests' configs' (by their text), and broken ones for errors.
+  const broken = [
+    'this is not toml {{{',
+    '[inversion]\nalgorithm = "no-such-method"\n',
+    '[pipeline]\nobliquity_threshold = -1\n',
+  ];
+  const texts = [...answers.filter((_, i) => requests[i].name && !requests[i].scan).map((a) => a.toml), ...broken];
+  const read = ask({ facts: { num_echoes: 5, multi_coil: false }, contexts: [], variants: [], exact: [], imports: texts }).imports;
+  const imports = texts.map((text, i) => (read[i].error
+    ? { text, error: read[i].error }
+    : { text, changes: configChanges(read[i].config, browser).map((c) => [c.path, c.to ?? null]), warnings: read[i].warnings }));
+  return { items, nodes: nodes.rows, lists: lists.rows, lines: lines.rows, base: base.map(lines.add), entries, imports };
+}
+
+/** `next` as [start, deleted, ...added line indices]: the one span of `base` it replaces. */
+function span(base, next, add) {
+  let a = 0;
+  while (a < base.length && a < next.length && base[a] === next[a]) a++;
+  let b = 0;
+  while (b < base.length - a && b < next.length - a && base[base.length - 1 - b] === next[next.length - 1 - b]) b++;
+  return [a, base.length - a - b, ...next.slice(a, next.length - b).map(add)];
+}
+
+function key(edits) {
+  return edits.map(([p, v]) => `${p}=${JSON.stringify(v ?? null)}`).sort().join('&');
 }
 
 function same(a, b) {

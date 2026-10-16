@@ -6,14 +6,18 @@
 //           "contexts": [edits, ...],   // edits: [[path, value], ...], applied to the browser
 //           "variants": [[path, value], ...],  //   profile in order through schema::set
 //           "exact": [edits, ...],
-//           "plans": [{ "edits": edits, "facts": ScanFacts }, ...] }
+//           "plans": [{ "edits": edits, "facts": ScanFacts }, ...],
+//           "graphs": [{ "edits": edits, "facts": ScanFacts }, ...],
+//           "imports": [toml_text, ...] }
 // stdout: { "schema": <schema_json()>, "browser": PipelineConfig::browser(),
 //           "native": PipelineConfig::default(),
 //           "contexts": [View | { "error" }, ...],   // View: { hidden: [path], forced: {path: by} }
 //           "deltas": [{ "context": i, "variant": j, "show": [path], "hide": [path],
 //                        "forced": {path: by | null} }, ...],   // only the ones that change something
 //           "exact": [View | { "error" }, ...],
-//           "plans": [Plan (steps with name and label) | { "error" }, ...], "mask": {...} }
+//           "plans": [Plan (steps with name and label) | { "error" }, ...], "mask": {...},
+//           "graphs": [{ "graph": PipelineGraph, "mermaid", "command", "toml" } | { "error" }, ...],
+//           "imports": [{ "config": PipelineConfig, "warnings": [..] } | { "error" }, ...] }
 use qsmxt_engine::schema::{self, SettingView, ViewFacts};
 use qsmxt_engine::{PipelineConfig, MaskOp, MaskThresholdMethod};
 use serde_json::{json, Map, Value};
@@ -120,7 +124,35 @@ fn main() {
         }
         v
     }).collect();
+    // The Pipeline and Command tabs: each config's graph (planned on its scan facts, before the
+    // run's grid is known), its Mermaid text, its `qsmxt run` command and its settings file.
+    let graphs: Vec<Value> = list("graphs").iter().map(|r| {
+        let edits = r["edits"].as_array().cloned().unwrap_or_default();
+        let config = match configure(&edits) { Ok(c) => c, Err(e) => return json!({ "error": e }) };
+        let scan: qsmxt_engine::scan::ScanFacts = match serde_json::from_value(r["facts"].clone()) {
+            Ok(f) => f,
+            Err(e) => return json!({ "error": format!("facts: {e}") }),
+        };
+        let plan = qsmxt_engine::plan::plan(&config, &scan);
+        let graph = qsmxt_engine::pipeline_graph::pipeline_graph(&plan, &config, &scan, None);
+        let toml = match config.to_toml_selected() { Ok(t) => t, Err(e) => return json!({ "error": e.to_string() }) };
+        json!({
+            "graph": graph,
+            "mermaid": graph.to_mermaid(),
+            "command": qsmxt_engine::generate_command(&config),
+            "toml": toml,
+        })
+    }).collect();
+    // Settings files read back as `qsmxt run --config` reads them.
+    let imports: Vec<Value> = list("imports").iter().map(|t| {
+        match PipelineConfig::from_toml_migrating(t.as_str().unwrap_or_default()) {
+            Ok((config, warnings)) => json!({ "config": config, "warnings": warnings }),
+            Err(e) => json!({ "error": e.to_string() }),
+        }
+    }).collect();
     let out = json!({
+        "graphs": graphs,
+        "imports": imports,
         "plans": plans,
         "mask": mask,
         "schema": serde_json::from_str::<Value>(&schema::schema_json()).expect("schema"),

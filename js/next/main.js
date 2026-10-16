@@ -10,6 +10,7 @@ import { createSession } from './store/session.js';
 import { VolumeStore } from './store/volumes.js';
 import { loadFixtures, recordedPlanner, putPhantom } from './fixtures.js';
 import { recordedSettingsView } from './settings-view.js';
+import { loadRecordedExports, recordedProviders } from './exports.js';
 
 const root = /** @type {HTMLElement} */ (document.getElementById('app'));
 
@@ -33,13 +34,18 @@ try {
     storage: storage(),
     schedule: (run) => requestAnimationFrame(() => run()),
   });
+  // ── The Pipeline and Command tabs' seams (exports.js): the run's graph, its command, its
+  // settings file and reading one back. TEMPORARY: the engine's recorded answers; swap these
+  // four for the worker's requests when the bindings export them.
+  const providers = recordedProviders(await loadRecordedExports(), fixtures.browserConfig);
+  // ──
   session.facts.value = fixtures.facts;
   putPhantom(fixtures.facts, store);
   session.ui.viewing.value = 'Chi';
 
-  render(html`<${App} session=${session} store=${store} fixtures=${fixtures} />`, root);
+  render(html`<${App} session=${session} store=${store} fixtures=${fixtures} providers=${providers} />`, root);
   // For the smoke tests and for poking at it from the console.
-  Object.assign(globalThis, { qsmblyNext: { session, store, fixtures } });
+  Object.assign(globalThis, { qsmblyNext: { session, store, fixtures, providers } });
 } catch (e) {
   root.textContent = `The workspace could not start: ${e instanceof Error ? e.message : e}`;
   throw e;
