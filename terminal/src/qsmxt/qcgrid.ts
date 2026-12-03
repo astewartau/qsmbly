@@ -1,6 +1,8 @@
 /**
  * The QC grid: one slice of every run's χ map, side by side, for checking many runs at a glance.
- * One window/level, plane and slice for every tile; the run's brain mask as an outline; a ✗ tile
+ * One window/level, plane and slice for every tile: each tile is cropped to its run's brain mask
+ * (with a margin) and starts at the mask's centre, the slider moving every tile from there; the
+ * mask's outer edge can be drawn over it (off at first); a ✗ tile
  * for a run that failed and ● for one with a mask edited by hand. A click opens that run in the
  * results view.
  *
@@ -10,7 +12,7 @@
  */
 import type { View } from "../app/viewers.ts";
 import { customMasks } from "./datamodel.ts";
-import { readNifti, slice, type Plane, type Volume } from "./nifti.ts";
+import { axisOf, maskExtent, outerEdge, readNifti, sliceAt, type Plane, type Volume } from "./nifti.ts";
 import { runLabel } from "./runhead.ts";
 import { chiMap, runStatus, type Output, type RunState } from "./runview.ts";
 import type { Vfs } from "./vfs.ts";
@@ -30,6 +32,8 @@ export interface GridHost {
 
 /** Volumes kept read (χ maps and masks): the most recently drawn. */
 const KEEP = 24;
+/** A tile's canvas, in pixels (square). */
+const TILE = 256;
 const KEY = "qsmxt-qc-grid";
 
 interface Settings {
@@ -46,14 +50,16 @@ export class QcGrid implements View {
   private readonly volumes = new Map<string, Volume | null>();
   private readonly observer: IntersectionObserver;
   private readonly visible = new Set<HTMLElement>();
-  private settings: Settings = { plane: "axial", fraction: 0.5, min: -0.1, max: 0.1, outline: true };
+  private settings: Settings = { plane: "axial", fraction: 0.5, min: -0.1, max: 0.1, outline: false };
   private queue: Promise<void> = Promise.resolve();
   private drawn = new WeakMap<HTMLElement, string>();
 
   constructor(private readonly host: GridHost, private readonly state: RunState) {
     try {
       const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<Settings> | null;
-      if (saved) this.settings = { ...this.settings, ...saved };
+      if (saved) this.settings = { ...this.settings, ...saved, outline: false };
+      // The outline is off unless turned on in this session.
+      this.settings.outline = sessionStorage.getItem(`${KEY}-outline`) === "1";
     } catch {}
     this.observer = new IntersectionObserver((entries) => {
       for (const e of entries) {
@@ -69,6 +75,7 @@ export class QcGrid implements View {
   private save(): void {
     try {
       localStorage.setItem(KEY, JSON.stringify(this.settings));
+      sessionStorage.setItem(`${KEY}-outline`, this.settings.outline ? "1" : "0");
     } catch {}
   }
 
@@ -99,6 +106,7 @@ export class QcGrid implements View {
       this.settings.fraction = Number(range.value) / 100;
       this.changed();
     });
+    range.title = "Through each run from its brain mask's centre (the middle)";
     sliceBox.append(el("span", "", "Slice"), range);
     const windowBox = el("label", "qc-field");
     const number = (value: number, label: string, set: (v: number) => void) => {
@@ -200,9 +208,25 @@ export class QcGrid implements View {
     const chi = await this.volume(chiMap(this.state, run)?.path);
     if (!canvas || !chi) return;
     const { plane, fraction, min, max, outline } = this.settings;
-    const s = slice(chi, plane, fraction);
-    canvas.width = s.width;
-    canvas.height = Math.max(1, Math.round(s.height * s.aspect));
+    const maskVolume = await this.volume(this.brainMask(run)?.path);
+    const mask = maskVolume && maskVolume.dims.join() === chi.dims.join() ? maskVolume : undefined;
+    const extent = mask && maskExtent(mask);
+    // The slice: the mask's centre (else the middle), moved by the slider through the volume.
+    const axis = axisOf(plane);
+    const n = chi.dims[axis];
+    const centre = extent ? extent.centre[axis] : (n - 1) / 2;
+    const index = Math.round(centre + (fraction - 0.5) * n);
+    const s = sliceAt(chi, plane, index);
+    // The crop: the mask's box (5% margin), else the whole slice.
+    let [c0, r0, c1, r1] = [0, 0, s.width - 1, s.height - 1];
+    if (extent) {
+      const [a, b] = [s.place(extent.min), s.place(extent.max)];
+      [c0, c1] = [Math.min(a[0], b[0]), Math.max(a[0], b[0])];
+      [r0, r1] = [Math.min(a[1], b[1]), Math.max(a[1], b[1])];
+      const mc = Math.round((c1 - c0 + 1) * 0.05);
+      const mr = Math.round((r1 - r0 + 1) * 0.05);
+      [c0, c1, r0, r1] = [Math.max(0, c0 - mc), Math.min(s.width - 1, c1 + mc), Math.max(0, r0 - mr), Math.min(s.height - 1, r1 + mr)];
+    }
     const image = new ImageData(s.width, s.height);
     const span = max - min || 1;
     for (let i = 0; i < s.values.length; i++) {
@@ -210,27 +234,33 @@ export class QcGrid implements View {
       image.data[4 * i] = image.data[4 * i + 1] = image.data[4 * i + 2] = g;
       image.data[4 * i + 3] = 255;
     }
-    const maskVolume = outline ? await this.volume(this.brainMask(run)?.path) : undefined;
-    if (maskVolume && maskVolume.dims.join() === chi.dims.join()) {
-      const m = slice(maskVolume, plane, fraction).values;
-      const w = s.width;
-      for (let r = 0; r < s.height; r++) {
-        for (let c = 0; c < w; c++) {
-          const i = r * w + c;
-          if (!(m[i] > 0)) continue;
-          const edge = c === 0 || r === 0 || c === w - 1 || r === s.height - 1 || !(m[i - 1] > 0) || !(m[i + 1] > 0) || !(m[i - w] > 0) || !(m[i + w] > 0);
-          if (edge) [image.data[4 * i], image.data[4 * i + 1], image.data[4 * i + 2]] = [255, 107, 107];
-        }
+    if (outline && mask) {
+      const edge = outerEdge(sliceAt(mask, plane, index).values, s.width, s.height);
+      for (let i = 0; i < edge.length; i++) {
+        if (!edge[i]) continue;
+        // 1 px, a little transparent over the image.
+        image.data[4 * i] = Math.round(image.data[4 * i] * 0.35 + 255 * 0.65);
+        image.data[4 * i + 1] = Math.round(image.data[4 * i + 1] * 0.35 + 107 * 0.65);
+        image.data[4 * i + 2] = Math.round(image.data[4 * i + 2] * 0.35 + 107 * 0.65);
       }
     }
-    // Drawn at the voxels' size, then stretched to their aspect.
     const scratch = document.createElement("canvas");
     scratch.width = s.width;
     scratch.height = s.height;
     scratch.getContext("2d")!.putImageData(image, 0, 0);
+    // Fitted in a square tile, its voxels' aspect kept, centred on black.
+    const size = TILE;
+    canvas.width = canvas.height = size;
+    const cropW = c1 - c0 + 1;
+    const cropH = r1 - r0 + 1;
+    const scale = Math.min(size / cropW, size / (cropH * s.aspect));
+    const w = cropW * scale;
+    const h = cropH * s.aspect * scale;
     const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, size, size);
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(scratch, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(scratch, c0, r0, cropW, cropH, (size - w) / 2, (size - h) / 2, w, h);
   }
 
   dispose(): void {

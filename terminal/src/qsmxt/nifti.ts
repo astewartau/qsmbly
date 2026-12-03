@@ -94,6 +94,118 @@ export function readNifti(bytes: Uint8Array): Volume {
 
 export type Plane = "axial" | "coronal" | "sagittal";
 
+/** The axis a plane cuts across (x for sagittal, y for coronal, z for axial). */
+export function axisOf(plane: Plane): 0 | 1 | 2 {
+  return plane === "sagittal" ? 0 : plane === "coronal" ? 1 : 2;
+}
+
+/** The voxels of `mask` (non-zero): their bounding box and centre, RAS-ordered; undefined when empty. */
+export function maskExtent(mask: Volume): { min: number[]; max: number[]; centre: number[] } | undefined {
+  const [nx, ny, nz] = mask.dims;
+  const min = [nx, ny, nz];
+  const max = [-1, -1, -1];
+  const sum = [0, 0, 0];
+  let n = 0;
+  for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
+    if (!(mask.data[x + nx * (y + ny * z)] > 0)) continue;
+    const c = [x, y, z];
+    for (let a = 0; a < 3; a++) {
+      min[a] = Math.min(min[a], c[a]);
+      max[a] = Math.max(max[a], c[a]);
+      sum[a] += c[a];
+    }
+    n++;
+  }
+  return n ? { min, max, centre: sum.map((v) => v / n) } : undefined;
+}
+
+/**
+ * Slice `index` of `v` across `plane`, as rows top to bottom (superior or anterior up, the
+ * subject's right on the right), and how to map a voxel's (x, y, z) to its column and row.
+ */
+export function sliceAt(v: Volume, plane: Plane, index: number): { width: number; height: number; values: Float32Array; aspect: number; place: (c: number[]) => [number, number] } {
+  const [nx, ny, nz] = v.dims;
+  const value = (x: number, y: number, z: number) => v.data[x + nx * (y + ny * z)];
+  if (plane === "axial") {
+    const z = Math.min(nz - 1, Math.max(0, index));
+    const values = new Float32Array(nx * ny);
+    for (let r = 0; r < ny; r++) for (let c = 0; c < nx; c++) values[r * nx + c] = value(c, ny - 1 - r, z);
+    return { width: nx, height: ny, values, aspect: v.pixdim[1] / v.pixdim[0], place: (p) => [p[0], ny - 1 - p[1]] };
+  }
+  if (plane === "coronal") {
+    const y = Math.min(ny - 1, Math.max(0, index));
+    const values = new Float32Array(nx * nz);
+    for (let r = 0; r < nz; r++) for (let c = 0; c < nx; c++) values[r * nx + c] = value(c, y, nz - 1 - r);
+    return { width: nx, height: nz, values, aspect: v.pixdim[2] / v.pixdim[0], place: (p) => [p[0], nz - 1 - p[2]] };
+  }
+  const x = Math.min(nx - 1, Math.max(0, index));
+  const values = new Float32Array(ny * nz);
+  for (let r = 0; r < nz; r++) for (let c = 0; c < ny; c++) values[r * ny + c] = value(x, c, nz - 1 - r);
+  return { width: ny, height: nz, values, aspect: v.pixdim[2] / v.pixdim[1], place: (p) => [p[1], nz - 1 - p[2]] };
+}
+
+/**
+ * The outer edge of a mask slice (`values` non-zero, `width` wide): the mask's pixels next to the
+ * background that reaches the slice's border, ignoring pieces smaller than `minFraction` of the
+ * mask. 1 marks an edge pixel.
+ */
+export function outerEdge(values: Float32Array, width: number, height: number, minFraction = 0.02): Uint8Array {
+  const n = width * height;
+  const label = new Int32Array(n);
+  const sizes: number[] = [0];
+  const stack: number[] = [];
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    if (!(values[i] > 0) || label[i]) continue;
+    const id = sizes.length;
+    let size = 0;
+    label[i] = id;
+    stack.push(i);
+    while (stack.length) {
+      const p = stack.pop()!;
+      size++;
+      const x = p % width;
+      for (const q of [x > 0 ? p - 1 : -1, x < width - 1 ? p + 1 : -1, p - width, p + width]) {
+        if (q >= 0 && q < n && !label[q] && values[q] > 0) {
+          label[q] = id;
+          stack.push(q);
+        }
+      }
+    }
+    sizes.push(size);
+    total += size;
+  }
+  const kept = (i: number) => label[i] > 0 && sizes[label[i]] >= minFraction * total;
+  // The background that reaches the border, through anything not kept.
+  const outside = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = i % width;
+    const y = (i / width) | 0;
+    if ((x === 0 || y === 0 || x === width - 1 || y === height - 1) && !kept(i) && !outside[i]) {
+      outside[i] = 1;
+      stack.push(i);
+    }
+  }
+  while (stack.length) {
+    const p = stack.pop()!;
+    const x = p % width;
+    for (const q of [x > 0 ? p - 1 : -1, x < width - 1 ? p + 1 : -1, p - width, p + width]) {
+      if (q >= 0 && q < n && !outside[q] && !kept(q)) {
+        outside[q] = 1;
+        stack.push(q);
+      }
+    }
+  }
+  const edge = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    if (!kept(i)) continue;
+    const x = i % width;
+    const near = [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, i - width, i + width];
+    if (near.some((q) => q < 0 || q >= n || outside[q])) edge[i] = 1;
+  }
+  return edge;
+}
+
 /**
  * One slice of `v` at `fraction` (0–1) through it, as rows top to bottom: superior or anterior
  * up, the subject's right on the right.
