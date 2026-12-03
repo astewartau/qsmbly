@@ -109,6 +109,8 @@ export interface RunViewHost {
   rerun?(state: RunState, runs: string[]): void;
   /** What the custom masks' list needs (custommasks.ts). */
   masks?: CustomMaskHost;
+  /** Shows the run's log (its job's tab, or the terminal), while it is followed. */
+  showLog?(): void;
   /** View dataset on run `run`'s inputs. */
   viewInputs?(bids: string, run: string): void;
 }
@@ -469,6 +471,13 @@ export class RunView implements View {
       again.title = `Run ${failedRuns.map(runLabel).join(", ")} again, with the same settings`;
       again.addEventListener("click", () => this.host.rerun?.(s, failedRuns));
       parts.push(again);
+    }
+    if (this.host.showLog && !s.saved) {
+      const log = el("button", "run-head-button", "Show log");
+      log.type = "button";
+      log.title = "The run's output, in its log tab";
+      log.addEventListener("click", () => this.host.showLog?.());
+      parts.push(log);
     }
     if (this.host.viewInputs && run && this.mode !== "grid") {
       const inputs = el("button", "run-head-button", "Inputs for this run");

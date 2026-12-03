@@ -29,7 +29,7 @@ export interface JobsHost {
   start(args: string[], cwd: string, output: (fd: number, data: Uint8Array) => void, size: () => [number, number], event: (json: string) => void): WasiProcess;
   /** A follower of one process's run events (the run viewer and the activity indicator): `event`, and
    * whether any arrived. */
-  follower(): { event(json: string): void; readonly emitted: boolean; ended?(stopped: boolean): void };
+  follower(): { event(json: string): void; readonly emitted: boolean; ended?(stopped: boolean): void; attach?(log: string): void };
   /** After a process ends (the explorer, the "files written" toast unless its events showed them). */
   exited(process: WasiProcess, emitted: boolean): void;
   /** Sets up a new terminal: options and clickable paths (relative to `cwd()`). */
@@ -50,7 +50,7 @@ const OUT_OF_MEMORY = /memory allocation of \d+ bytes failed|out of memory|Canno
  */
 export interface JobScript {
   next(previous?: { args: string[]; code: number; memory: number }): string[] | undefined;
-  follower: { event(json: string): void; readonly emitted: boolean; ended?(stopped: boolean): void };
+  follower: { event(json: string): void; readonly emitted: boolean; ended?(stopped: boolean): void; attach?(log: string): void };
   /** After the last process (or a stop), with the last one's exit code. */
   done?(code: number | undefined): void;
   /** A process ran out of memory: its run's failure says so (the script goes on). */
@@ -330,6 +330,8 @@ class JobTab extends TermView {
       return undefined;
     }
     const follower = this.script?.follower ?? this.jobs.host.follower();
+    // The run view this job's run opens shows this tab as its log.
+    follower.attach?.(this.id);
     const started = performance.now();
     // One process, or (a script) one after another, each told how the last one ended.
     let args: string[] | undefined = this.script ? this.script.next() : this.args;

@@ -326,7 +326,7 @@ function filesMoved(from: string, to: string): void {
 }
 
 /** Shows `view` in a panel that is not a file's (a run, an overlay, metadata). */
-function openView(key: string, name: string, view: View, note = ""): void {
+function openView(key: string, name: string, view: View, note = "", position?: PanelSpec["position"]): void {
   const panel = document.createElement("div");
   panel.className = "panel";
   const bar = document.createElement("div");
@@ -339,6 +339,7 @@ function openView(key: string, name: string, view: View, note = ""): void {
     id: key,
     title: name,
     tooltip: note || name,
+    ...(position ? { position } : {}),
     view: {
       element: panel,
       shown: () => view.shown?.(),
@@ -1168,11 +1169,15 @@ function runChanged(view: RunView): void {
     activity.finished(`QSM failed: ${name}`, false, show);
   }
 }
-function runFollower(): { event(json: string): void; readonly emitted: boolean; ended(stopped: boolean): void } {
+function runFollower(): { event(json: string): void; readonly emitted: boolean; ended(stopped: boolean): void; attach(log: string): void } {
   let view: RunView | undefined;
   let emitted = false;
+  let log: string | undefined;
   return {
     get emitted() { return emitted; },
+    attach(id: string): void {
+      log = id;
+    },
     ended(stopped: boolean): void {
       // The process ended without the run's end (stopped, its tab closed, killed or crashed).
       if (!view || view.state.finished) return;
@@ -1190,10 +1195,15 @@ function runFollower(): { event(json: string): void; readonly emitted: boolean; 
       }
       emitted = true;
       if (event.event === "run_started") {
-        const created: RunView = view = runView = new RunView({ ...resultsHost(), changed: () => runChanged(created) }, event);
+        // Its log: its job's tab, else the terminal.
+        const logTab = log ?? "terminal";
+        const created: RunView = view = runView = new RunView({ ...resultsHost(), changed: () => runChanged(created),
+          showLog: () => (dock.has(logTab) ? dock.focus(logTab) : toast("Its log has been closed.", "info")) }, event);
         lastRunPanel = `run:${++runCount}`;
         liveRuns.set(created, lastRunPanel);
-        openView(lastRunPanel, `QSM run ${runCount}`, view, `qsmxt run · ${event.output_dir}`);
+        // The run in the main area, its log below it.
+        openView(lastRunPanel, `QSM run ${runCount}`, view, `qsmxt run · ${event.output_dir}`, dock.mainPosition());
+        dock.logBelow(logTab, lastRunPanel);
         activity.update();
         return;
       }

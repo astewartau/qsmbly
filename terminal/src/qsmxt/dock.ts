@@ -274,6 +274,28 @@ export class Dock {
     this.entries.get(id)?.view.focus?.();
   }
 
+  /** Where a main view (a run's) opens: the group files open in, else where the user is. */
+  mainPosition(): PanelSpec["position"] {
+    const g = this.contentTarget();
+    return g ? { referenceGroup: g.id, direction: "within" } : undefined;
+  }
+
+  /**
+   * A run's log (`log`, its job's tab) below its view (`view`): where it is already in another
+   * group (the terminals' and jobs' group, below the main area, as other logs), it stays; in the
+   * view's own group, it is split off below it (70/30). A dock too short for two keeps them as tabs.
+   */
+  logBelow(log: string, view: string): void {
+    const logPanel = this.api.getPanel(log);
+    const viewPanel = this.api.getPanel(view);
+    if (!logPanel || !viewPanel || logPanel.group !== viewPanel.group || this.api.height < 500) return;
+    const total = viewPanel.group.api.height;
+    logPanel.api.moveTo({ group: viewPanel.group, position: "bottom" });
+    const moved = this.api.getPanel(log);
+    if (moved && moved.group !== viewPanel.group) moved.group.api.setSize({ height: Math.round(total * 0.3) });
+    viewPanel.api.setActive();
+  }
+
   /** Closes the panel (without asking). */
   close(id: string): void {
     const panel = this.api.getPanel(id);
@@ -361,10 +383,32 @@ export class Dock {
       this.quiet = false;
     }
     this.contentGroup = undefined;
+    // The terminal with the job logs and shells below; everything else (runs, files) above it.
+    const below = (id: string) => id === TERMINAL || !!this.entries.get(id)?.spec.withTerminal && /^(job|shell):/.test(id);
     const terminal = open.includes(TERMINAL) ? [TERMINAL] : [];
-    for (const id of [...terminal, ...open.filter((id) => id !== TERMINAL)]) {
+    const logs = open.filter((id) => id !== TERMINAL && below(id));
+    const main = open.filter((id) => !below(id));
+    for (const id of terminal) {
       const entry = this.entries.get(id);
       if (entry) this.add({ ...entry.spec, position: undefined, activate: true });
+    }
+    for (const id of logs) {
+      const entry = this.entries.get(id);
+      if (!entry) continue;
+      this.add({ ...entry.spec, position: terminal.length ? { referencePanel: TERMINAL, direction: "within" } : undefined, activate: false });
+    }
+    let first: string | undefined;
+    for (const id of main) {
+      const entry = this.entries.get(id);
+      if (!entry) continue;
+      const anchor = first ?? (terminal.length ? TERMINAL : logs[0]);
+      const position: PanelSpec["position"] = first ? { referencePanel: first, direction: "within" } : anchor ? { referencePanel: anchor, direction: "above" } : undefined;
+      this.add({ ...entry.spec, position, activate: true });
+      if (!first) {
+        first = id;
+        const g = this.api.getPanel(id)?.group;
+        if (g && anchor && this.api.height) g.api.setSize({ height: Math.round(this.api.height * 0.7) });
+      }
     }
     storage()?.removeItem(STORAGE_KEY);
     this.saveSoon();

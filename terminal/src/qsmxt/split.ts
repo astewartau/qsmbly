@@ -64,7 +64,7 @@ export async function planOf(args: string[], quiet: (args: string[]) => Promise<
 export interface SplitHost {
   vfs: Vfs;
   /** A follower of run events (the run view): the merged events go to it. */
-  follower(): { event(json: string): void; readonly emitted: boolean; ended?(stopped: boolean): void };
+  follower(): { event(json: string): void; readonly emitted: boolean; ended?(stopped: boolean): void; attach?(log: string): void };
 }
 
 /**
@@ -125,6 +125,7 @@ export function splitScript(host: SplitHost, plan: RunPlan, line: string): JobSc
     },
     // The job ended (all its processes): the run view's end, if it has none yet.
     ended: (stopped: boolean) => inner.ended?.(stopped),
+    attach: (log: string) => inner.attach?.(log),
   };
   return {
     follower,
