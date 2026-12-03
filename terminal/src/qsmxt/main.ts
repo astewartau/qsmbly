@@ -29,6 +29,7 @@ import type { CustomMaskHost } from "./custommasks.ts";
 import { downloadZip as zipDownload, type ZipItem } from "./download.ts";
 import { LIBRARY, saveTuiAsPipeline, type PipelinesHost } from "./pipelines.ts";
 import { stopAndClose } from "./jobs.ts";
+import { PipelinesPanel } from "./pipelinespanel.ts";
 import { QcGrid } from "./qcgrid.ts";
 import { QuietServer } from "./quietserver.ts";
 import { DatasetsView } from "./datasets.ts";
@@ -1212,7 +1213,7 @@ function followTui(json: string): void {
   if (event.event === "tui_state") showTuiState(event as TuiState);
   else if (event.event === "tui_mask") followTuiMask(event as TuiMask);
   else if (event.event === "tui_preview") showTuiPreview(event as TuiPreview);
-  else if (event.event === "tui_pipelines") datasets.soon();
+  else if (event.event === "tui_pipelines") datasetsSoon();
   else if (event.event === "tui_cursor") terminalElement.dataset.cursor = (event as { cursor?: string }).cursor ?? "default";
   else if (event.event === "tui_run_started") {
     showTuiState(undefined);
@@ -1451,7 +1452,7 @@ const pipelinesHost: PipelinesHost = {
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
   },
-  changed: () => datasets.soon(),
+  changed: () => datasetsSoon(),
 };
 const datasets = new DatasetsView({
   vfs, recogniser, guide, pipelines: pipelinesHost, tuiRunning: () => shell.tuiRunning,
@@ -1461,24 +1462,31 @@ const datasets = new DatasetsView({
   tui,
 });
 $("#datasets-pane").append(datasets.element);
-datasetsSoon = () => datasets.soon();
-function sideTab(which: "files" | "datasets"): void {
-  for (const [id, name] of [["#side-files", "files"], ["#side-datasets", "datasets"]] as const) {
+// The Pipelines tab (pipelinespanel.ts).
+const pipelinesPanel = new PipelinesPanel({ ...pipelinesHost, found: () => [...recogniser.found.values()] });
+$("#pipelines-pane").append(pipelinesPanel.element);
+datasetsSoon = () => { datasets.soon(); pipelinesPanel.render(); };
+function sideTab(which: "files" | "datasets" | "pipelines"): void {
+  for (const [id, name] of [["#side-files", "files"], ["#side-datasets", "datasets"], ["#side-pipelines", "pipelines"]] as const) {
     const b = $(id);
     b.classList.toggle("on", name === which);
     b.setAttribute("aria-selected", String(name === which));
   }
   for (const pane of document.querySelectorAll<HTMLElement>(".files-pane")) pane.hidden = which !== "files";
   $("#datasets-pane").hidden = which !== "datasets";
+  $("#pipelines-pane").hidden = which !== "pipelines";
   if (which === "datasets") datasets.render();
+  if (which === "pipelines") pipelinesPanel.render();
   try {
     sessionStorage.setItem("qsmxt-side-tab", which);
   } catch {}
 }
 $("#side-files").addEventListener("click", () => sideTab("files"));
 $("#side-datasets").addEventListener("click", () => sideTab("datasets"));
+$("#side-pipelines").addEventListener("click", () => sideTab("pipelines"));
 try {
-  if (sessionStorage.getItem("qsmxt-side-tab") === "datasets") sideTab("datasets");
+  const side = sessionStorage.getItem("qsmxt-side-tab");
+  if (side === "datasets" || side === "pipelines") sideTab(side);
 } catch {}
 
 /**
@@ -1633,7 +1641,7 @@ $("#tui-settings").addEventListener("click", (event) => {
   const menu = document.createElement("div");
   menu.className = "context-menu layout-popup";
   menu.role = "menu";
-  for (const [label, run] of [["Save as pipeline…", () => void saveTuiAsPipeline(pipelinesHost)], ["Import pipeline…", () => datasets.pipelines.chooseFile()],
+  for (const [label, run] of [["Save as pipeline…", () => void saveTuiAsPipeline(pipelinesHost)], ["Import pipeline…", () => pipelinesPanel.chooseFile()],
     ["Import settings file…", importSettings], ["Export settings file", () => void exportSettings()]] as const) {
     const entry = button(label, "", () => { menu.remove(); run(); });
     entry.role = "menuitem";
@@ -1654,7 +1662,7 @@ const welcome = new Welcome({
   linkFolder: linkingSupported() ? () => void linkFolder() : undefined,
   openTui,
   openShell,
-  importSettings: () => datasets.pipelines.chooseFile(),
+  importSettings: () => pipelinesPanel.chooseFile(),
   exportSettings: () => void saveTuiAsPipeline(pipelinesHost),
   found: () => [...recogniser.found.values()].sort((a, b) => b.changed - a.changed),
   card: (found) => guide.card(found),

@@ -8,7 +8,7 @@
  * results viewed. The open entries and the tab are kept for the session.
  */
 import { popupMenu, type MenuEntry } from "./runhead.ts";
-import { PipelinesSection, runMenu, type PipelinesHost } from "./pipelines.ts";
+import { runMenu, type PipelinesHost } from "./pipelines.ts";
 import { customMasks, keyParts, runResults, type RunResult } from "./datamodel.ts";
 import type { DataCard, Guide } from "./guide.ts";
 import type { Found, Recogniser, ValidateReport } from "./recognise.ts";
@@ -62,8 +62,6 @@ export class DatasetsView {
   private open = new Set<string>();
   private picked = new Map<string, Picked>();
   private timer = 0;
-  /** The saved pipelines, above the datasets. */
-  readonly pipelines: PipelinesSection;
 
   constructor(private readonly host: DatasetsHost) {
     try {
@@ -85,8 +83,7 @@ export class DatasetsView {
       this.chips.append(b);
     }
     this.bar.hidden = true;
-    this.pipelines = new PipelinesSection(host.pipelines);
-    this.element.append(this.pipelines.element, this.search, this.chips, this.list, this.bar);
+    this.element.append(this.search, this.chips, this.list, this.bar);
     host.recogniser.onUpdate(() => this.soon());
     this.render();
   }
@@ -126,7 +123,6 @@ export class DatasetsView {
   }
 
   render(): void {
-    this.pipelines.render();
     for (const b of this.chips.querySelectorAll<HTMLButtonElement>(".datasets-chip")) b.classList.toggle("on", b.dataset.filter === this.filter);
     const sets = this.datasets();
     if (!sets.length) {

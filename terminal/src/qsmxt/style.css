@@ -579,3 +579,20 @@ dialog.choose .choose-list button { text-align: left; font: 12px var(--mono); }
 .pipelines-title { flex: 1; min-width: 0; padding: 2px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; text-align: left; cursor: pointer; }
 .pipelines-title:hover { color: var(--text); }
 .pipelines .datasets-row { margin-left: 18px; }
+
+/* The Pipelines tab (pipelinespanel.ts). */
+#pipelines-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pipelines-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 12.5px; }
+.pipelines-panel-head { display: flex; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.pipelines-list { flex: 1; min-height: 0; overflow: auto; padding: 0 4px 8px; }
+.pipelines-section { margin: 10px 8px 2px; color: var(--muted); font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.pipelines-list .datasets-row { display: flex; align-items: center; }
+.pipelines-list .datasets-row-main { flex: 1; min-width: 0; }
+.pipelines-list .datasets-row.unavailable .datasets-row-main { opacity: 0.5; }
+.pipelines-summary { max-height: 45%; overflow: auto; padding: 8px 12px 10px; border-top: 1px solid var(--line); background: var(--panel); }
+.pipelines-summary[hidden] { display: none; }
+.pipelines-summary strong { display: block; margin-bottom: 4px; }
+.pipelines-summary p { margin: 0 0 6px; color: var(--text); line-height: 1.45; }
+.pipelines-summary p.muted { color: var(--muted); }
+.pipelines-unavailable { color: #f5c46b !important; }
+.pipelines-changes { margin: 0 0 8px; padding-left: 16px; color: var(--muted); font: 11.5px var(--mono); }
