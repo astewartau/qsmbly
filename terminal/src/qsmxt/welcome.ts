@@ -14,10 +14,6 @@ export interface WelcomeHost {
   /** Works in a folder on this computer (linked.ts), when the browser can. */
   linkFolder?(): void;
   openTui(): void;
-  /** Adds a pipeline file to the saved pipelines. */
-  importSettings(): void;
-  /** Saves the TUI's settings as a pipeline. */
-  exportSettings(): void;
   openShell(): void;
   /** What QSMxT recognised in /data, newest first. */
   found(): Found[];
@@ -145,7 +141,7 @@ export class Welcome {
     tiles.append(
       tile("Try the example", "A 5-echo 3D GRE scan, about 100 MB", "example", () => h.example(), "example", true),
       upload,
-      this.tuiTile(),
+      tile("Open the TUI", "Choose every setting, then run", "tui", () => h.openTui(), "tui"),
       tile("Command line", "Type qsmxt commands", "shell", () => h.openShell(), "shell"),
     );
     start.append(el("h3", "", "Get started"), tiles);
@@ -178,24 +174,6 @@ export class Welcome {
     inner.append(hero, columns, foot);
     this.element.append(inner);
     this.refresh();
-  }
-
-  /** The TUI's tile, with its settings file's import and export as quiet links inside it. */
-  private tuiTile(): HTMLElement {
-    const h = this.host;
-    const t = tile("Open the TUI", "Choose every setting, then run", "tui", () => h.openTui(), "tui");
-    const links = el("span", "welcome-tile-links");
-    for (const [label, run] of [["Import pipeline", () => h.importSettings()], ["Save as pipeline", () => h.exportSettings()]] as const) {
-      const b = el("button", "welcome-folder", label);
-      b.type = "button";
-      b.addEventListener("click", (event) => {
-        event.stopPropagation();
-        run();
-      });
-      links.append(b);
-    }
-    t.querySelector(".welcome-tile-text")!.append(links);
-    return t;
   }
 
   /** "Your data": what is in /data now, as cards with their actions. */

@@ -1737,8 +1737,6 @@ const welcome = new Welcome({
   linkFolder: linkingSupported() ? () => void linkFolder() : undefined,
   openTui,
   openShell,
-  importSettings: () => pipelinesPanel.chooseFile(),
-  exportSettings: () => void saveTuiAsPipeline(pipelinesHost),
   found: () => [...recogniser.found.values()].sort((a, b) => b.changed - a.changed),
   card: (found) => guide.card(found),
   pending: () => recogniser.pending,

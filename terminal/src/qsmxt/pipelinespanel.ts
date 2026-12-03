@@ -8,7 +8,7 @@
  * .toml dropped on the tab) and New pipeline… are in the header.
  */
 import { askText } from "../app/ui.ts";
-import { importPipeline, readDatasetPipelines, readLibrary, type PipelinesHost, type SavedPipeline } from "./pipelines.ts";
+import { importPipeline, readDatasetPipelines, readLibrary, shortNames, type PipelinesHost, type SavedPipeline } from "./pipelines.ts";
 import { popupMenu, type MenuEntry } from "./runhead.ts";
 import type { Found } from "./recognise.ts";
 import type { Vfs } from "./vfs.ts";
@@ -129,14 +129,18 @@ export class PipelinesPanel {
     return items;
   }
 
+  private short = new Map<string, string>();
+
   render(): void {
     const items = this.items();
     const sections: [Item["kind"], string][] = [["default", "Defaults"], ["custom", "Custom pipelines"], ["toolbox", "Toolbox pipelines"]];
     const children: HTMLElement[] = [];
+    this.short = shortNames(items.map((i) => i.name));
     for (const [kind, title] of sections) {
       const these = items.filter((i) => i.kind === kind);
+      // No custom pipelines yet: no empty section (New pipeline… and Import are in the bar).
+      if (!these.length) continue;
       children.push(el("div", "pipelines-section", title));
-      if (kind === "custom" && !these.length) children.push(el("p", "datasets-empty", "None yet: New pipeline… starts one, or import a pipeline file."));
       for (const item of these) children.push(this.row(item));
     }
     this.list.replaceChildren(...children);
@@ -148,7 +152,7 @@ export class PipelinesPanel {
     const main = el("button", "datasets-row-main");
     main.type = "button";
     main.title = `${item.name}${item.unavailable ? `\n${item.unavailable}` : ""}\nClick: what it is · double-click: open in the TUI`;
-    main.append(el("span", "datasets-row-label", item.name), el("span", "datasets-row-detail", item.dataset ? `this dataset: ${item.dataset.replace(/^\/data\//, "")}` : item.description));
+    main.append(el("span", "datasets-row-label pipeline-name", this.short.get(item.name) ?? item.name), el("span", "datasets-row-detail", item.dataset ? `this dataset: ${item.dataset.replace(/^\/data\//, "")}` : item.description));
     main.addEventListener("click", () => {
       this.selected = key;
       this.render();

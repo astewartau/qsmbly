@@ -145,6 +145,25 @@ export function readDatasetPipelines(vfs: Vfs, bids: string): SavedPipeline[] {
 }
 
 /**
+ * Short names for pipelines listed together: where several share the part before " · " (the
+ * toolbox), that part is shortened ("χ-separation toolbox · iLSQR" → "χ-separation · iLSQR") so
+ * what tells them apart stays visible. The full name goes in the tooltip.
+ */
+export function shortNames(names: string[]): Map<string, string> {
+  const head = (n: string) => (n.includes(" · ") ? n.slice(0, n.indexOf(" · ")) : undefined);
+  const counts = new Map<string, number>();
+  for (const n of names) {
+    const h = head(n);
+    if (h) counts.set(h, (counts.get(h) ?? 0) + 1);
+  }
+  return new Map(names.map((n) => {
+    const h = head(n);
+    if (!h || (counts.get(h) ?? 0) < 2) return [n, n];
+    return [n, `${h.replace(/\s+toolbox$/i, "")}${n.slice(h.length)}`];
+  }));
+}
+
+/**
  * Run pipeline…: the pipelines to run `bids` (its runs `includes`, or all) with, in sections:
  * the custom ones (the library's, and the dataset's tagged), QSMxT's defaults, and the toolbox
  * pipelines this dataset can run (the others dimmed, with why). One goes at once.
@@ -169,7 +188,8 @@ export function runMenu(host: PipelinesHost, anchor: HTMLElement, bids: string, 
   }
   if (builtIns.size) {
     items.push(["Toolbox pipelines", null]);
-    for (const [id, b] of builtIns) items.push([`Run ${b.name}`, () => run(["--pipeline", quoteArg(id)]), { disabled: !b.ok, title: b.ok ? undefined : b.reason }]);
+    const short = shortNames([...builtIns.values()].map((b) => b.name));
+    for (const [id, b] of builtIns) items.push([`Run ${short.get(b.name) ?? b.name}`, () => run(["--pipeline", quoteArg(id)]), { disabled: !b.ok, title: b.ok ? b.name : `${b.name}: ${b.reason}` }]);
   }
   popupMenu(anchor, items);
 }
