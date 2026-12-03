@@ -45,13 +45,11 @@ export class TuiPreviewView implements View {
       const pane = this.panes[i];
       const name = path?.split("/").pop();
       pane.title.textContent = `${i ? "Phase" : "Magnitude"}: ${name ?? "none in this scan and echo"}`;
-      let bytes: Uint8Array | undefined;
-      try {
-        bytes = path ? this.vfs.readFile(path) : undefined;
-      } catch {
-        bytes = undefined;
+      if (!path || !name) {
+        pane.view.set([]);
+        continue;
       }
-      pane.view.set(bytes && name ? [{ name, bytes, colormap: "gray" }] : []);
+      void this.vfs.load(path).then((bytes) => pane.view.set([{ name, bytes, colormap: "gray" }]), () => pane.view.set([]));
     }
   }
 

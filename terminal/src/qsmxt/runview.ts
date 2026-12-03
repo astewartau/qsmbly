@@ -235,6 +235,8 @@ export class RunView implements View {
   private readonly maskButton: CustomMaskButton | undefined;
   /** The mask layers' indices in the viewer. */
   private maskLayers: number[] = [];
+  /** Redraws asked for (the newest one draws). */
+  private redraws = 0;
   private following = true;
   private base: Output | undefined;
   /** The masks drawn over the image, in the order they were turned on. */
@@ -572,32 +574,40 @@ export class RunView implements View {
 
   /** The image, the masks over it, and the caption. */
   private redraw(): void {
-    const read = (o: Output, overlay: boolean): Layer | undefined => {
+    // The files are read first where they are kept in the browser and not read yet; a later
+    // redraw supersedes one still reading.
+    const token = ++this.redraws;
+    const read = async (o: Output, overlay: boolean): Promise<Layer | undefined> => {
       try {
-        return { name: o.path.split("/").pop()!, bytes: this.host.vfs.readFile(o.path), ...layerStyle(o.kind, overlay) };
+        return { name: o.path.split("/").pop()!, bytes: await this.host.vfs.load(o.path), ...layerStyle(o.kind, overlay) };
       } catch {
         return undefined;
       }
     };
-    const layers: Layer[] = [];
-    const base = this.base && read(this.base, false);
-    if (base) layers.push(base);
-    this.maskLayers = [];
-    if (base) {
-      this.masks.forEach((m, i) => {
-        const layer = read(m, true);
-        if (!layer) return;
-        layer.colormap = MASK_COLOURS[i % MASK_COLOURS.length];
-        layer.opacity = this.maskControl.opacity;
-        this.maskLayers.push(layers.length);
-        layers.push(layer);
-      });
-    }
-    this.maskControl.element.hidden = !this.maskLayers.length;
-    if (layers.length) {
-      this.viewer.set(layers);
-      this.viewer.ready((nv) => this.look.apply(nv));
-    }
+    const masksOn = [...this.masks];
+    void (async () => {
+      const layers: Layer[] = [];
+      const base = this.base && await read(this.base, false);
+      if (base) layers.push(base);
+      const maskLayers: number[] = [];
+      if (base) {
+        for (const [i, m] of masksOn.entries()) {
+          const layer = await read(m, true);
+          if (!layer) continue;
+          layer.colormap = MASK_COLOURS[i % MASK_COLOURS.length];
+          layer.opacity = this.maskControl.opacity;
+          maskLayers.push(layers.length);
+          layers.push(layer);
+        }
+      }
+      if (token !== this.redraws) return;
+      this.maskLayers = maskLayers;
+      this.maskControl.element.hidden = !maskLayers.length;
+      if (layers.length) {
+        this.viewer.set(layers);
+        this.viewer.ready((nv) => this.look.apply(nv));
+      }
+    })();
     const masks = this.masks.length ? ` with ${this.masks.map((m, i) => `${m.label} (${MASK_COLOURS[i % MASK_COLOURS.length]})`).join(", ")}` : "";
     this.captionText.textContent = this.base ? `${this.base.label}${masks}${this.base.units ? ` · ${this.base.units}` : ""}` : "";
     this.renderSteps();

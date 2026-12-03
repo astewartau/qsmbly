@@ -60,13 +60,9 @@ export class CompareView implements View {
       pane.append(caption, view.element, probe.element);
       grid.append(pane);
       this.panes.push({ view, probe });
-      let bytes: Uint8Array | undefined;
-      try {
-        bytes = vfs.readFile(c.output.path);
-      } catch {
-        caption.append(el("span", "run-error", " · no longer on disk"));
-      }
-      if (bytes) void view.load([{ name: c.output.path.split("/").pop()!, bytes, ...layerStyle(c.output.kind, false) }]);
+      void vfs.load(c.output.path).then(
+        (bytes) => view.load([{ name: c.output.path.split("/").pop()!, bytes, ...layerStyle(c.output.kind, false) }]),
+        () => caption.append(el("span", "run-error", " · no longer on disk")));
     }
     this.element.append(bar, grid);
     // Linked once every pane has its image: the same window/level to start with, then each

@@ -530,7 +530,7 @@ export class MaskPreview implements View {
     // The mask edited by hand replaces the recipe's in the run when the TUI says to use it.
     const tool = state.config?.masking?.custom_mask_tool;
     const edited = !!tool && (tool === "*" || tool === result.custom_mask_tool) && vfs.exists(result.custom_mask);
-    if (edited) this.viewer.setMask(vfs.readFile(result.custom_mask).slice());
+    if (edited) this.viewer.setMask((await vfs.load(result.custom_mask)).slice());
     this.useRecipe.hidden = !tool;
     const voxels = edited ? (this.viewer.currentMask?.data.reduce((n, v) => n + (v ? 1 : 0), 0) ?? 0) : result.stats.voxels;
     const volume = edited ? voxels * result.voxel_size_mm.reduce((a, b) => a * b, 1) / 1000 : result.stats.volume_ml;

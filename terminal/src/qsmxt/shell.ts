@@ -361,6 +361,11 @@ export class Shell {
           break;
         case "cat":
           for (const path of rest) {
+            const node = this.vfs.lookup(resolvePath(this.cwd, path));
+            if (node?.kind === "file" && node.loaded === false) {
+              this.print(`${path}: kept in this browser and not read yet: open it, or run a command on it, first`);
+              continue;
+            }
             const bytes = this.vfs.readFile(resolvePath(this.cwd, path));
             this.print(new TextDecoder().decode(bytes.subarray(0, 200_000)));
           }

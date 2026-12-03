@@ -321,7 +321,10 @@ export class BidsWizard implements View {
       if (!g) continue;
       let view = this.previews.get(g.path);
       if (!view) {
-        view = layeredView([{ name: g.path.split("/").pop()!, bytes: this.host.vfs.readFile(g.path), colormap: "gray" }]);
+        view = layeredView([]);
+        const v = view;
+        const name = g.path.split("/").pop()!;
+        void this.host.vfs.load(g.path).then((bytes) => v.set([{ name, bytes, colormap: "gray" }]), () => undefined);
         this.previews.set(g.path, view);
       }
       cell.append(view.element);

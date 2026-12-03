@@ -27,16 +27,25 @@ const PIECE = 4 << 20;
 
 const stored = (path: string, size: number) => /\.(gz|png|zip|nii)$/i.test(path) || size > 8 << 20;
 
-function bytesOf(vfs: Vfs, path: string): Uint8Array | undefined {
+/** A file's bytes, read first where it is kept in the browser and not read yet. */
+async function bytesOf(vfs: Vfs, path: string): Promise<Uint8Array | undefined> {
   const node = vfs.lookup(path);
-  return node?.kind === "file" ? node.data.subarray(0, node.size) : undefined;
+  if (node?.kind !== "file") return undefined;
+  await vfs.ensure(node);
+  return node.data.subarray(0, node.size);
+}
+
+/** A file's size, without reading it. */
+function sizeOf(vfs: Vfs, path: string): number | undefined {
+  const node = vfs.lookup(path);
+  return node?.kind === "file" ? node.size : undefined;
 }
 
 /** Downloads `items` as `<name>.zip`. */
 export async function downloadZip(host: DownloadHost, items: ZipItem[], name: string, note = ""): Promise<void> {
-  const present = items.filter((i) => bytesOf(host.vfs, i.path));
+  const present = items.filter((i) => sizeOf(host.vfs, i.path) !== undefined);
   if (!present.length) return host.note("Nothing to download there yet.", "info");
-  const total = present.reduce((n, i) => n + bytesOf(host.vfs, i.path)!.length, 0);
+  const total = present.reduce((n, i) => n + sizeOf(host.vfs, i.path)!, 0);
   const picker = (window as unknown as { showSaveFilePicker?: (o: object) => Promise<FileSystemFileHandle> }).showSaveFilePicker;
   if (picker) {
     let handle: FileSystemFileHandle;
@@ -86,7 +95,7 @@ async function streamZip(vfs: Vfs, items: ZipItem[], out: FileSystemWritableFile
     if (final) void writing.then(finished);
   });
   for (const item of items) {
-    const data = bytesOf(vfs, item.path);
+    const data = await bytesOf(vfs, item.path);
     if (!data) continue;
     const entry = stored(item.path, data.length) ? new ZipPassThrough(item.name) : new ZipDeflate(item.name, { level: 6 });
     zipper.add(entry);
@@ -105,10 +114,10 @@ async function streamZip(vfs: Vfs, items: ZipItem[], out: FileSystemWritableFile
 }
 
 /** The zip made in memory (fflate's workers) and handed to the browser as a download. */
-function memoryZip(host: DownloadHost, items: ZipItem[], name: string): Promise<void> {
+async function memoryZip(host: DownloadHost, items: ZipItem[], name: string): Promise<void> {
   const files: Zippable = {};
   for (const i of items) {
-    const data = bytesOf(host.vfs, i.path);
+    const data = await bytesOf(host.vfs, i.path);
     if (data) files[i.name] = [data, { level: stored(i.path, data.length) ? 0 : 6 }];
   }
   return new Promise((resolve) => {

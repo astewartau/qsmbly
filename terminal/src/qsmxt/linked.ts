@@ -18,7 +18,7 @@ const DEBOUNCE_MS = 3000;
 const MAX_WAIT_MS = 30000;
 
 /** What was last written to (or read from) the folder: each file's size and contents hash. */
-type Snapshot = Record<string, { size: number; hash: number }>;
+type Snapshot = Record<string, { size: number; hash: number; mtime?: number }>;
 
 interface Saved {
   name: string;
@@ -207,12 +207,20 @@ export class LinkedFolders {
           continue;
         }
         if (onlyNew && this.vfs.exists(child)) continue;
-        const file = await (handle as FileSystemFileHandle).getFile();
-        const data = new Uint8Array(await file.arrayBuffer());
-        this.vfs.writeFile(child, data);
-        saved.snapshot[child.slice(root.length + 1)] = { size: data.length, hash: hashBytes(data) };
+        const fileHandle = handle as FileSystemFileHandle;
+        const file = await fileHandle.getFile();
+        // Listed now, read when first used (small files at once): the folder's own copy is where
+        // its bytes come from.
+        const source = { size: file.size, mtime: file.lastModified, read: async () => new Uint8Array(await (await fileHandle.getFile()).arrayBuffer()) };
+        if (file.size <= 1 << 20) {
+          await this.vfs.ensure(this.vfs.addStored(child, source));
+        } else {
+          this.vfs.addStored(child, source, new Uint8Array(await file.slice(0, 4096).arrayBuffer()));
+        }
+        // As read in: its size and time (its hash is taken only if it is written back).
+        saved.snapshot[child.slice(root.length + 1)] = { size: file.size, hash: -1, mtime: file.lastModified };
         files++;
-        bytes += data.length;
+        bytes += file.size;
         if (files % 50 === 0) this.onNote?.(`Reading ${saved.name}… ${files} files`, "info");
       }
     };
@@ -258,6 +266,11 @@ export class LinkedFolders {
           await walk(child, await dir.getDirectoryHandle(name, { create: true }), rel);
           continue;
         }
+        // As it came from the folder (read or not since): nothing to write.
+        const before = saved.snapshot[rel];
+        if (before?.mtime !== undefined && before.mtime === child.mtime && before.size === child.size) continue;
+        // Not in memory: not changed here since it was stored (a change reads it first).
+        if (child.loaded === false) continue;
         const data = child.data.subarray(0, child.size);
         const known = saved.snapshot[rel];
         const hash = hashOf(child);

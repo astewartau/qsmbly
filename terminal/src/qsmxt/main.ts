@@ -35,7 +35,7 @@ import { TuiPreviewView, type TuiPreview } from "./tuipreview.ts";
 import { Shell, words } from "./shell.ts";
 import { fitWhole, tokens, terminalOptions, useWebgl, whenFontReady } from "./termstyle.ts";
 import { chooseIn, type TuiMask, type TuiMessage, type TuiState } from "./tuilink.ts";
-import { resolvePath, splitPath, Vfs, VfsError } from "./vfs.ts";
+import { isLoaded, resolvePath, splitPath, Vfs, VfsError } from "./vfs.ts";
 import { layeredView, layerStyle } from "./volumes.ts";
 import { Welcome, welcomeOnStart } from "./welcome.ts";
 
@@ -111,7 +111,7 @@ const workspace = {
       .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
   },
   async read(path: string): Promise<Uint8Array> {
-    return vfs.readFile(this.abs(path)).slice();
+    return (await vfs.load(this.abs(path))).slice();
   },
   async write(path: string, bytes: Uint8Array): Promise<void> {
     vfs.writeFile(this.abs(path), bytes);
@@ -181,6 +181,12 @@ interface OpenOptions {
  * kept, if it was a preview), unless `replace` or a request to edit it asks for it again.
  */
 function openFile(path: string, mode: boolean | "edit" | "view" = false, options: OpenOptions = {}): void {
+  // A file kept in the browser and not read yet: read first, then opened.
+  const stored = vfs.lookup(path);
+  if (stored?.kind === "file" && !isLoaded(stored)) {
+    void vfs.ensure(stored).then(() => openFile(path, mode, options), (error) => toast(`Could not read ${path}: ${errorText(error)}`));
+    return;
+  }
   const open = fileTabs.get(path);
   const wantsEditor = mode === true || mode === "edit";
   if (open && dock.has(path) && !options.replace && !(wantsEditor && open.canEdit && !open.editing)) {
@@ -231,10 +237,10 @@ function openFile(path: string, mode: boolean | "edit" | "view" = false, options
   const bar = document.createElement("div");
   bar.className = "panel-bar";
   // Download: the file as it is when clicked (after a Save too), not as it was opened.
-  const download = button("Download", "Download this file", () => {
+  const download = button("Download", "Download this file", async () => {
     let current: Uint8Array;
     try {
-      current = vfs.readFile(file.path);
+      current = await vfs.load(file.path);
     } catch (error) {
       return toast(`Could not read ${file.path}: ${errorText(error)}`);
     }
@@ -797,6 +803,9 @@ function linkPaths(term: Terminal, cwd: () => string): void {
 linkPaths(terminal, () => shell.cwd);
 
 let module: WebAssembly.Module | undefined;
+/** The module once it has compiled (undefined when it could not load): background work waits for it. */
+let moduleSettled: (m: WebAssembly.Module | undefined) => void = () => {};
+const moduleReady = new Promise<WebAssembly.Module | undefined>((resolve) => { moduleSettled = resolve; });
 const encoder = new TextEncoder();
 
 function environment(): Record<string, string> {
@@ -862,6 +871,7 @@ const host: HostCalls = {
     const outIndex = args.indexOf("-o");
     const output = args[outIndex + 1];
     const files: Dcm2niixRequest["files"] = [];
+    await vfs.loadAll(input);
     for (const [path, node] of vfs.walk(input)) files.push({ path: path.slice(input.length + 1), data: node.data.slice(0, node.size) });
     const request: Dcm2niixRequest = { args: args.map((a, i) => (i === args.length - 1 ? "/in" : i === outIndex + 1 ? "/out" : a)), files };
     const worker = new Worker(new URL("./dcm2niix-worker.ts", import.meta.url), { type: "module", name: "dcm2niix" });
@@ -930,7 +940,10 @@ const useQuietServer = params.get("serve") === "1";
 function quiet(args: string[]): Promise<QuietResult> {
   const asked = performance.now();
   const job = quietQueue.then(async () => {
-    if (!useQuietServer || !module) return quietProcess(args, asked);
+    // A check asked for while QSMxT still compiles waits for it (the stored files are looked at
+    // as soon as the page opens).
+    if (!(await moduleReady)) return { code: -1, stdout: "", stderr: "QSMxT could not load in this browser" };
+    if (!useQuietServer) return quietProcess(args, asked);
     const started = performance.now();
     const answered = await quietServer.run(args);
     if (!answered) return quietProcess(args, asked);
@@ -947,7 +960,7 @@ function quiet(args: string[]): Promise<QuietResult> {
 /** A background check as a process of its own. */
 function quietProcess(args: string[], asked: number): Promise<QuietResult> {
   return new Promise<QuietResult>((resolve) => {
-    if (!module) return resolve({ code: -1, stdout: "", stderr: "QSMxT is still loading" });
+    if (!module) return resolve({ code: -1, stdout: "", stderr: "QSMxT could not load in this browser" });
     const started = performance.now();
     const out: Uint8Array[] = [];
     const err: Uint8Array[] = [];
@@ -1336,6 +1349,11 @@ function niftiHeader(bytes: Uint8Array): DataView | undefined {
 const DATATYPES: Record<number, string> = { 2: "uint8", 4: "int16", 8: "int32", 16: "float32", 64: "float64", 256: "int8", 512: "uint16", 768: "uint32" };
 
 function showMetadata(path: string): void {
+  const stored = vfs.lookup(path);
+  if (stored?.kind === "file" && !isLoaded(stored)) {
+    void vfs.ensure(stored).then(() => showMetadata(path), (error) => toast(`Could not read ${path}: ${errorText(error)}`));
+    return;
+  }
   const lines: string[] = [path, ""];
   try {
     const h = niftiHeader(vfs.readFile(path));
@@ -1404,8 +1422,8 @@ async function overlay(path: string): Promise<void> {
   const base = await choose(`Overlay ${path.split("/").pop()} on:`, others);
   if (!base) return;
   const view = layeredView([
-    { name: base.split("/").pop()!, bytes: vfs.readFile(base), ...layerStyle(overlayKind(base), false) },
-    { name: path.split("/").pop()!, bytes: vfs.readFile(path), ...layerStyle(overlayKind(path) ?? "overlay", true) },
+    { name: base.split("/").pop()!, bytes: await vfs.load(base), ...layerStyle(overlayKind(base), false) },
+    { name: path.split("/").pop()!, bytes: await vfs.load(path), ...layerStyle(overlayKind(path) ?? "overlay", true) },
   ]);
   openView(`overlay:${path}:${base}`, `${path.split("/").pop()} on ${base.split("/").pop()}`, view, `${path} over ${base}`);
 }
@@ -1682,10 +1700,6 @@ $("#help").addEventListener("click", () => {
 
 // /data kept in the browser between visits (persist.ts): read back on load, stored as it changes.
 const store = new DataStore(vfs);
-store.confirmLarge = async (bytes, files) => (await askChoice(
-  `This browser keeps ${files} files (${formatSize(bytes)}) from earlier visits. Loading them all takes that much memory in this tab.`,
-  [{ label: "Load them", value: "load" as const }, { label: "Clear them", value: "clear" as const, danger: true }],
-  "Not now")) ?? "skip";
 let storeErrorShown = false;
 store.onError = (why) => {
   $("#store-note").textContent = `Files could not be stored in this browser (${why}): download what you want to keep.`;
@@ -1818,6 +1832,7 @@ async function loadModule(): Promise<WebAssembly.Module> {
 async function start(): Promise<void> {
   terminal.writeln("\x1b[1;38;5;141mQSMxT\x1b[0m in your browser \x1b[2m(qsmxt compiled to WebAssembly)\x1b[0m");
   if (!await isolate()) {
+    moduleSettled(undefined);
     setStatus("This browser cannot run QSMxT here", "failed");
     terminal.writeln("\r\nQSMxT needs shared memory for its threads (a cross-origin isolated page), which this browser did not allow. Try a current Chrome, Edge or Firefox.");
     return;
@@ -1825,7 +1840,9 @@ async function start(): Promise<void> {
   const t0 = performance.now();
   try {
     module = await loadModule();
+    moduleSettled(module);
   } catch (error) {
+    moduleSettled(undefined);
     setStatus("QSMxT failed to load", "failed");
     terminal.writeln(`\r\nCould not load ${WASM_URL}: ${errorText(error)}`);
     return;

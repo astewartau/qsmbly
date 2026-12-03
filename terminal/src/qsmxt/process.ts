@@ -7,7 +7,10 @@
  * the page's `Vfs` and wasm memory.
  */
 import { CTL, CTL_BYTES, ERRNO, FILETYPE, STDIN_BYTES, STDIN_CAPACITY, type FromWorker, type ThreadInit } from "./abi.ts";
-import { newDir, newFile, reserve, resolvePath, VfsError, type VNode, type Vfs } from "./vfs.ts";
+import { isLoaded, newDir, newFile, reserve, resolvePath, VfsError, type VNode, type Vfs } from "./vfs.ts";
+
+/** The calls that need a file's bytes in memory: one not read yet is read first. */
+const NEEDS_BYTES = new Set(["fd_read", "fd_pread", "fd_write", "fd_pwrite", "fd_filestat_set_size"]);
 
 export interface HostCalls {
   /**
@@ -55,7 +58,7 @@ const encoder = new TextEncoder();
 
 function errno(error: unknown): number {
   if (error instanceof VfsError) {
-    return { ENOENT: ERRNO.NOENT, EEXIST: ERRNO.EXIST, ENOTDIR: ERRNO.NOTDIR, EISDIR: ERRNO.ISDIR, ENOTEMPTY: ERRNO.NOTEMPTY, EINVAL: ERRNO.INVAL }[error.code];
+    return { ENOENT: ERRNO.NOENT, EEXIST: ERRNO.EXIST, ENOTDIR: ERRNO.NOTDIR, EISDIR: ERRNO.ISDIR, ENOTEMPTY: ERRNO.NOTEMPTY, EINVAL: ERRNO.INVAL, EAGAIN: ERRNO.AGAIN }[error.code];
   }
   console.error("qsmxt host: unexpected error in a file call", error);
   return ERRNO.IO;
@@ -189,6 +192,14 @@ export class WasiProcess {
   }
 
   private call(tid: number, name: string, args: (number | bigint)[]): void {
+    if (NEEDS_BYTES.has(name)) {
+      const file = this.fds.get(Number(args[0]));
+      if (file?.node.kind === "file" && !isLoaded(file.node)) {
+        // Its bytes come from its stored copy first; the thread waits as for any other call.
+        void this.vfs.ensure(file.node).then(() => this.call(tid, name, args), () => this.reply(tid, ERRNO.IO));
+        return;
+      }
+    }
     const handler = (this.calls as Record<string, (...a: any[]) => number | Promise<number>>)[name];
     let result: number | Promise<number>;
     try {
@@ -319,6 +330,7 @@ export class WasiProcess {
       if (!file) return ERRNO.BADF;
       if (file.node.kind !== "file") return ERRNO.ISDIR;
       const node = file.node;
+      this.vfs.touch(node);
       const memory = this.bytes();
       let total = 0;
       for (const [buf, len] of this.iovecs(iovs, count)) {
@@ -439,6 +451,8 @@ export class WasiProcess {
         if (node.kind === "dir") return ERRNO.ISDIR;
         node.size = 0;
         node.mtime = Date.now();
+        node.loaded = true;
+        node.head = undefined;
       }
       const handle = this.nextFd++;
       this.fds.set(handle, { node, path, pos: 0, append: (fdflags & 1) !== 0, written: created || (oflags & OFLAGS.TRUNC) !== 0 });

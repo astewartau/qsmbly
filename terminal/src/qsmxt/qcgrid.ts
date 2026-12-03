@@ -167,7 +167,7 @@ export class QcGrid implements View {
   }
 
   /** A volume, read once and kept among the last few used. */
-  private volume(path: string | undefined): Volume | undefined {
+  private async volume(path: string | undefined): Promise<Volume | undefined> {
     if (!path) return undefined;
     if (this.volumes.has(path)) {
       const v = this.volumes.get(path)!;
@@ -177,7 +177,7 @@ export class QcGrid implements View {
     }
     let v: Volume | null = null;
     try {
-      v = readNifti(this.host.vfs.readFile(path));
+      v = readNifti(await this.host.vfs.load(path));
     } catch {
       v = null;
     }
@@ -197,7 +197,7 @@ export class QcGrid implements View {
     if (!tile.isConnected) return;
     const run = tile.dataset.run!;
     const canvas = tile.querySelector<HTMLCanvasElement>("canvas");
-    const chi = this.volume(chiMap(this.state, run)?.path);
+    const chi = await this.volume(chiMap(this.state, run)?.path);
     if (!canvas || !chi) return;
     const { plane, fraction, min, max, outline } = this.settings;
     const s = slice(chi, plane, fraction);
@@ -210,7 +210,7 @@ export class QcGrid implements View {
       image.data[4 * i] = image.data[4 * i + 1] = image.data[4 * i + 2] = g;
       image.data[4 * i + 3] = 255;
     }
-    const maskVolume = outline ? this.volume(this.brainMask(run)?.path) : undefined;
+    const maskVolume = outline ? await this.volume(this.brainMask(run)?.path) : undefined;
     if (maskVolume && maskVolume.dims.join() === chi.dims.join()) {
       const m = slice(maskVolume, plane, fraction).values;
       const w = s.width;

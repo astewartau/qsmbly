@@ -3,13 +3,14 @@
  * threads work on, and is mirrored to the Origin Private File System, write-through and debounced.
  * Each flush compares /data with what was last stored (by size and time) and writes what changed,
  * in chunks, and removes what is gone; a run writing many files becomes one flush after it. On
- * load, /data is read back before the page looks at it.
+ * load, /data is listed back before the page looks at it: small files are read at once, larger
+ * ones when first used (vfs.ts), so a large store costs little memory until its files are used.
  *
  * One tab at a time owns the store (a Web Lock); another tab works in memory only, and says so.
  * OPFS writes go through createWritable, which commits a file whole on close: a file is stored
  * complete or not at all, so an interrupted flush leaves the last good copy.
  */
-import type { DirNode, Vfs } from "./vfs.ts";
+import type { DirNode, FileNode, Vfs } from "./vfs.ts";
 
 const ROOT = "/data";
 const CHUNK = 8 * 1024 * 1024;
@@ -26,8 +27,21 @@ export interface Restored {
 /** Why the store is not in use, when it is not. */
 export type Unavailable = "unsupported" | "other-tab" | "skipped";
 
-/** Above this, the stored files are not read back without asking (they all go in memory). */
-const ASK_ABOVE_BYTES = 1.5e9;
+/** Stored files up to this size are read back at once; larger ones when first used. */
+const READ_AT_ONCE = 1 << 20;
+/** The first bytes kept of a file not read yet (a DICOM file's preamble and magic). */
+const HEAD = 4096;
+
+/**
+ * A file's stored copy, to read it from: its size and time as stored (the file in memory is
+ * unchanged while they match).
+ */
+function storedSource(handle: FileSystemFileHandle, as: { size: number; lastModified: number }): NonNullable<FileNode["source"]> {
+  return {
+    size: as.size, mtime: as.lastModified,
+    read: async () => new Uint8Array(await (await handle.getFile()).arrayBuffer()),
+  };
+}
 
 function opfsSupported(): boolean {
   return typeof navigator !== "undefined" && !!navigator.storage?.getDirectory
@@ -49,11 +63,6 @@ export class DataStore {
   onFlushed: (() => void) | undefined;
   /** Called when storing fails (the quota reached, say), with why. */
   onError: ((why: string) => void) | undefined;
-  /**
-   * Asked before reading back more than [`ASK_ABOVE_BYTES`]: "load" reads them, "clear" removes
-   * them, "skip" leaves them stored and this tab in memory only.
-   */
-  confirmLarge: ((bytes: number, files: number) => Promise<"load" | "clear" | "skip">) | undefined;
 
   constructor(private readonly vfs: Vfs) {}
 
@@ -81,17 +90,6 @@ export class DataStore {
     }
     const top = await navigator.storage.getDirectory();
     this.root = await top.getDirectoryHandle("data", { create: true });
-    // Everything stored goes into memory: a lot of it is read only when asked to.
-    const size = await this.measure(this.root);
-    if (size.bytes > ASK_ABOVE_BYTES && this.confirmLarge) {
-      const answer = await this.confirmLarge(size.bytes, size.files);
-      if (answer === "clear") await this.clear();
-      if (answer === "skip") {
-        this.root = undefined;
-        this.unavailable = "skipped";
-        return undefined;
-      }
-    }
     const started = performance.now();
     const restored = { files: 0, bytes: 0, ms: 0 };
     this.paused = true;
@@ -105,22 +103,6 @@ export class DataStore {
     return restored.files ? restored : undefined;
   }
 
-  /** How much is stored under `dir` (file sizes only: nothing is read). */
-  private async measure(dir: FileSystemDirectoryHandle): Promise<{ bytes: number; files: number }> {
-    const total = { bytes: 0, files: 0 };
-    for await (const [, handle] of (dir as unknown as AsyncIterable<[string, FileSystemHandle]>)) {
-      if (handle.kind === "directory") {
-        const inner = await this.measure(handle as FileSystemDirectoryHandle);
-        total.bytes += inner.bytes;
-        total.files += inner.files;
-      } else {
-        total.bytes += (await (handle as FileSystemFileHandle).getFile()).size;
-        total.files++;
-      }
-    }
-    return total;
-  }
-
   /** Reads `dir` into the VFS at `path`, noting it as stored. */
   private async read(dir: FileSystemDirectoryHandle, path: string, restored: { files: number; bytes: number }): Promise<void> {
     this.vfs.mkdirp(path);
@@ -131,15 +113,17 @@ export class DataStore {
         await this.read(handle as FileSystemDirectoryHandle, child, restored);
       } else {
         const file = await (handle as FileSystemFileHandle).getFile();
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        this.vfs.writeFile(child, bytes);
-        const node = this.vfs.lookup(child);
-        if (node?.kind === "file") {
-          node.mtime = file.lastModified;
-          this.stored.set(child, `${node.size}:${node.mtime}`);
+        const source = storedSource(handle as FileSystemFileHandle, file);
+        if (file.size <= READ_AT_ONCE) {
+          const node = this.vfs.addStored(child, source);
+          await this.vfs.ensure(node);
+        } else {
+          // Listed now, read when first used: its first bytes say what it is meanwhile.
+          this.vfs.addStored(child, source, new Uint8Array(await file.slice(0, HEAD).arrayBuffer()));
         }
+        this.stored.set(child, `${file.size}:${file.lastModified}`);
         restored.files++;
-        restored.bytes += bytes.length;
+        restored.bytes += file.size;
       }
     }
   }
@@ -191,6 +175,13 @@ export class DataStore {
     };
     const top = this.vfs.lookup(ROOT);
     if (top?.kind === "dir") walk(top, ROOT);
+    // What is about to be written is read first (a file moved is still read from where it was
+    // stored, which is removed below).
+    for (const [path, signature] of files) {
+      if (this.stored.get(path) === signature) continue;
+      const node = this.vfs.lookup(path);
+      if (node?.kind === "file") await this.vfs.ensure(node);
+    }
     // Gone: files first, then folders, deepest first.
     for (const path of [...this.stored.keys()]) {
       if (files.has(path)) continue;
@@ -210,9 +201,17 @@ export class DataStore {
       if (this.stored.get(path) === signature) continue;
       const node = this.vfs.lookup(path);
       if (node?.kind !== "file") continue;
-      await this.writeFile(path, node.data, node.size);
+      const handle = await this.writeFile(path, node.data, node.size);
       this.stored.set(path, signature);
+      // What was written is its stored copy now: unchanged, it can be dropped and read again.
+      if (handle) {
+        node.source = storedSource(handle, { size: node.size, lastModified: node.mtime });
+        this.vfs.touch(node);
+      }
     }
+    // Over the memory kept for stored files: the least recently used are dropped (read again
+    // when next used).
+    this.vfs.trim();
   }
 
   private async dirHandle(path: string, create: boolean): Promise<FileSystemDirectoryHandle | undefined> {
@@ -228,10 +227,10 @@ export class DataStore {
   }
 
   /** A file's first `size` bytes, written in chunks (copied out of shared memory). */
-  private async writeFile(path: string, data: Uint8Array, size: number): Promise<void> {
+  private async writeFile(path: string, data: Uint8Array, size: number): Promise<FileSystemFileHandle | undefined> {
     const cut = path.lastIndexOf("/");
     const dir = await this.dirHandle(path.slice(0, cut), true);
-    if (!dir) return;
+    if (!dir) return undefined;
     const handle = await dir.getFileHandle(path.slice(cut + 1), { create: true });
     const writable = await handle.createWritable();
     try {
@@ -241,6 +240,7 @@ export class DataStore {
       await writable.abort().catch(() => {});
       throw error;
     }
+    return handle;
   }
 
   private async removeEntry(path: string): Promise<void> {

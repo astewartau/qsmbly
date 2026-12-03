@@ -184,7 +184,8 @@ export interface QuietResult {
 export type Quiet = (args: string[]) => Promise<QuietResult>;
 
 function isDicom(node: FileNode): boolean {
-  const d = node.data;
+  // A file not read yet: its first bytes, kept for this.
+  const d = node.loaded === false ? node.head ?? new Uint8Array(0) : node.data;
   return node.size > 132 && d[128] === 0x44 && d[129] === 0x49 && d[130] === 0x43 && d[131] === 0x4d;
 }
 
