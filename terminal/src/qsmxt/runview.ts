@@ -4,6 +4,7 @@
  * written, shown in a NiiVue viewer that follows the run, and at the end a summary with the
  * methods text QSMxT wrote.
  */
+import { acquisitionFacts, runFiles } from "./datasetview.ts";
 import { cachedStep } from "./results.ts";
 import { MaskControl } from "./maskcontrol.ts";
 import type { View } from "../app/viewers.ts";
@@ -35,6 +36,8 @@ export interface Output {
   label: string;
   units: string | null;
   published: boolean;
+  /** One of the run's input images (the BIDS files), listed under Load. */
+  input?: boolean;
 }
 
 export interface Step {
@@ -500,13 +503,6 @@ export class RunView implements View {
       log.addEventListener("click", () => this.host.showLog?.());
       parts.push(log);
     }
-    if (this.host.viewInputs && run && this.mode !== "grid") {
-      const inputs = el("button", "run-head-button", "Inputs for this run");
-      inputs.type = "button";
-      inputs.title = "This run's magnitude, phase and sidecar (View dataset)";
-      inputs.addEventListener("click", () => this.host.viewInputs?.(s.bidsDir, run));
-      parts.push(inputs);
-    }
     if (this.maskButton) {
       this.maskButton.render();
       parts.push(this.maskButton.element);
@@ -832,6 +828,10 @@ export class RunView implements View {
     const only = s.runs.length > 1 ? this.selected : undefined;
     // Outputs by step, once (not a scan of every output per step).
     const byStep = new Map<string, Output[]>();
+    // Each run's inputs (its BIDS images) under its Load step, before what Load wrote.
+    for (const step of s.steps) {
+      if (step.step === "load" && (!only || step.run === only)) byStep.set(`${step.run}|load`, this.inputsOf(step.run));
+    }
     for (const o of s.outputs) {
       const key = `${o.run}|${o.step}`;
       byStep.set(key, [...(byStep.get(key) ?? []), o]);
@@ -868,8 +868,55 @@ export class RunView implements View {
     this.renderDetails();
   }
 
+  /** Run `run`'s input images, as outputs of its Load step: magnitude and phase per echo, and
+   * the maps it was given (a mask edited by hand, a T1w image). Read once. */
+  private inputsOf(run: string): Output[] {
+    const known = this.inputs.get(run);
+    if (known) return known;
+    const files = runFiles(this.host.vfs, this.state.bidsDir, run);
+    const input = (path: string, kind: string, label: string): Output => ({ run, step: "load", path, kind, label, units: null, published: false, input: true });
+    const out = [
+      ...files.phase.map((p) => input(p, "phase", "Phase (input)")),
+      ...files.magnitude.map((p) => input(p, "magnitude", "Magnitude (input)")),
+    ];
+    const mask = customMasks(this.host.vfs, this.state.bidsDir).get(run);
+    if (mask) out.push(input(mask, "mask", "Custom mask (input)"));
+    const anat = (files.magnitude[0] ?? files.phase[0] ?? "").replace(/\/[^/]*$/, "");
+    const subject = run.split("_").find((t) => t.startsWith("sub-"));
+    try {
+      for (const [name] of this.host.vfs.list(anat)) {
+        if (/_T1w\.nii(\.gz)?$/.test(name) && subject && name.startsWith(subject)) out.push(input(`${anat}/${name}`, "magnitude", "T1w (input)"));
+      }
+    } catch {}
+    this.inputs.set(run, out);
+    return out;
+  }
+
+  private readonly inputs = new Map<string, Output[]>();
+  private detailsToken: number | undefined;
+
   private renderDetails(): void {
     const o = this.selectedOutput;
+    if (o?.input) {
+      // An input: what was acquired, from its sidecar and header, and View dataset.
+      this.details.hidden = false;
+      const facts = el("dl", "run-input-facts");
+      const token = (this.detailsToken = (this.detailsToken ?? 0) + 1);
+      void acquisitionFacts(this.host.vfs, o.path).then((list) => {
+        if (token !== this.detailsToken) return;
+        for (const [k, v] of list) facts.append(el("dt", "", k), el("dd", "", v));
+      });
+      const text = el("p", "", `The run's ${o.label.replace(" (input)", "").toLowerCase()} image as acquired: ${o.path.split("/").pop()}.`);
+      if (this.host.viewInputs) {
+        const go = el("button", "run-hint-link", "View dataset");
+        go.type = "button";
+        go.title = "This run in View dataset: its echoes, sidecar and the other runs";
+        go.addEventListener("click", () => this.host.viewInputs?.(this.state.bidsDir, o.run));
+        text.append(" ", go);
+      }
+      this.details.replaceChildren(el("strong", "", o.label), text, facts);
+      return;
+    }
     const about = o && explain(o);
     this.details.hidden = !about;
     if (!o || !about) return this.details.replaceChildren();

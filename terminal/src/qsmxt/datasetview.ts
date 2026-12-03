@@ -149,6 +149,35 @@ function b0Direction(h: Uint8Array): number[] | undefined {
 
 const fmt = (n: number, digits = 2) => String(+n.toFixed(digits));
 
+/** An input image's acquisition, as lines: TE, field strength, B0 direction, voxel size,
+ * protocol (from its sidecar and header). */
+export async function acquisitionFacts(vfs: Vfs, path: string): Promise<[string, string][]> {
+  const side = sidecar(vfs, path) ?? {};
+  const num = (k: string) => (typeof side[k] === "number" ? (side[k] as number) : undefined);
+  const text = (k: string) => (typeof side[k] === "string" ? (side[k] as string) : "");
+  const facts: [string, string][] = [];
+  const te = num("EchoTime");
+  if (te !== undefined) facts.push(["TE", `${fmt(te * 1000)} ms`]);
+  const field = num("MagneticFieldStrength");
+  if (field !== undefined) facts.push(["Field", `${fmt(field, 1)} T`]);
+  try {
+    const h = await headerBytes(vfs, path);
+    const b0 = h && b0Direction(h);
+    if (b0) facts.push(["B0 direction", `(${b0.map((x) => fmt(Math.abs(x) < 0.005 ? 0 : x)).join(", ")})`]);
+    if (h) {
+      const v = new DataView(h.buffer, h.byteOffset, h.byteLength);
+      const le = v.getInt32(0, true) === 348 || v.getInt32(0, true) === 540;
+      const two = v.getInt32(0, le) === 540;
+      const pix = [1, 2, 3].map((i) => Math.abs(two ? v.getFloat64(104 + 8 * i, le) : v.getFloat32(76 + 4 * i, le)));
+      const dims = [1, 2, 3].map((i) => (two ? Number(v.getBigInt64(16 + 8 * i, le)) : v.getInt16(40 + 2 * i, le)));
+      facts.push(["Matrix", dims.join(" × ")], ["Voxel", `${pix.map((x) => fmt(x)).join(" × ")} mm`]);
+    }
+  } catch {}
+  const protocol = text("ProtocolName") || text("SeriesDescription");
+  if (protocol) facts.push(["Protocol", protocol]);
+  return facts;
+}
+
 /** One run's row: what was acquired, as the table shows it (text per column). */
 interface Row {
   run: Run;
