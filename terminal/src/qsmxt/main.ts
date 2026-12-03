@@ -23,7 +23,8 @@ import { niftiOf, Recogniser, type QuietResult } from "./recognise.ts";
 import { overlayKind } from "./outputs.ts";
 import { resultsFromDisk } from "./results.ts";
 import { gb, lineOf, MEMORY_WARN_BYTES, planOf, splitScript, splittable } from "./split.ts";
-import { RunView, type RunEvent, type RunState, type RunViewHost } from "./runview.ts";
+import { RunView, runStatus, type RunEvent, type RunState, type RunViewHost } from "./runview.ts";
+import { ActivityIndicator, type Task } from "./activity.ts";
 import { LinkedFolders, linkingSupported } from "./linked.ts";
 import type { CustomMaskHost } from "./custommasks.ts";
 import { downloadZip as zipDownload, type ZipItem } from "./download.ts";
@@ -54,9 +55,14 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * The header's loading and failure line (QSMxT loading, or why it cannot run). Once ready it
+ * goes: the activity indicator says what runs from then on.
+ */
 function setStatus(text: string, kind: "" | "ready" | "failed" | "busy" = ""): void {
   status.textContent = text;
   status.className = kind;
+  status.hidden = kind === "ready";
 }
 
 const progress = $<HTMLProgressElement>("#progress");
@@ -83,6 +89,13 @@ async function isolate(): Promise<boolean> {
   const scope = /\/qsmxt\.html$/.test(location.pathname) ? "./qsmxt" : "./";
   const register = () => navigator.serviceWorker.register(new URL("qsmxt-sw.js", document.baseURI), { scope });
   if (crossOriginIsolated) {
+    // A new version of the worker takes over mid-session (it skips waiting and claims the page):
+    // the page itself is still the old one until reloaded.
+    if (navigator.serviceWorker.controller) {
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        toast("QSMxT was updated.", "info", { label: "Reload", run: () => location.reload() });
+      }, { once: true });
+    }
     // Isolated already (the server's headers, or a worker): the app's worker for next time.
     void register().catch((error) => console.warn("qsmxt: the offline service worker did not register", error));
     return true;
@@ -476,7 +489,6 @@ async function addFiles(files: Iterable<[string, File]>): Promise<void> {
       count++;
       bytes += file.size;
       activity.progress(count, list.length, bytes);
-      if (count % 50 === 0) setStatus(`Adding files… ${count}`, "busy");
     }
   } catch (error) {
     failed = true;
@@ -820,44 +832,52 @@ function environment(): Record<string, string> {
   };
 }
 
+/** A file QSMxT fetches (a model's weights) into `path`: its HTTP status, or why it failed. */
+async function httpGet(url: string, path: string, signal?: AbortSignal): Promise<number | { error: string }> {
+  try {
+    const response = await fetch(url, { signal });
+    if (!response.ok) return response.status;
+    const total = Number(response.headers.get("content-length") ?? 0);
+    const name = url.split("/").pop()?.split("?")[0] ?? url;
+    const chunks: Uint8Array[] = [];
+    let done = 0;
+    const reader = response.body!.getReader();
+    let last = 0;
+    for (;;) {
+      const { done: finished, value } = await reader.read();
+      if (finished) break;
+      chunks.push(value);
+      done += value.length;
+      if (performance.now() - last > 200) {
+        fetching = { name, done, total };
+        activity.update();
+        last = performance.now();
+      }
+    }
+    const bytes = new Uint8Array(done);
+    let at = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, at);
+      at += chunk.length;
+    }
+    // Stopped meanwhile: nothing is written.
+    if (signal?.aborted) return { error: "stopped" };
+    const parts = splitPath(path);
+    vfs.mkdirp(`/${parts.slice(0, -1).join("/")}`);
+    vfs.writeFile(path, bytes);
+    return response.status;
+  } catch (error) {
+    return { error: `${errorText(error)} (the site may not allow downloads from web pages)` };
+  }
+}
+
 const host: HostCalls = {
   async httpGet(url, path, signal) {
     try {
-      const response = await fetch(url, { signal });
-      if (!response.ok) return response.status;
-      const total = Number(response.headers.get("content-length") ?? 0);
-      const name = url.split("/").pop()?.split("?")[0] ?? url;
-      const chunks: Uint8Array[] = [];
-      let done = 0;
-      const reader = response.body!.getReader();
-      let last = 0;
-      for (;;) {
-        const { done: finished, value } = await reader.read();
-        if (finished) break;
-        chunks.push(value);
-        done += value.length;
-        if (performance.now() - last > 200) {
-          showProgress(`Downloading ${name}`, done, total);
-          last = performance.now();
-        }
-      }
-      const bytes = new Uint8Array(done);
-      let at = 0;
-      for (const chunk of chunks) {
-        bytes.set(chunk, at);
-        at += chunk.length;
-      }
-      // Stopped meanwhile: nothing is written.
-      if (signal?.aborted) return { error: "stopped" };
-      const parts = splitPath(path);
-      vfs.mkdirp(`/${parts.slice(0, -1).join("/")}`);
-      vfs.writeFile(path, bytes);
-      hideProgress();
-      setStatus("Running", "busy");
-      return response.status;
-    } catch (error) {
-      hideProgress();
-      return { error: `${errorText(error)} (the site may not allow downloads from web pages)` };
+      return await httpGet(url, path, signal);
+    } finally {
+      fetching = undefined;
+      activity.update();
     }
   },
   async dcm2niix(args, log, signal) {
@@ -1097,11 +1117,38 @@ function designMask(dir?: string, options: { config?: string; run?: string } = {
 const recogniser = new Recogniser(vfs, quiet);
 recogniser.onUpdate(() => refreshSoon(50));
 
-// A run, from its events: a tab that follows it, and the banner.
+// A run, from its events: a tab that follows it, and the header's activity indicator.
 // Each process's run has its own follower, so runs in the main terminal and in job tabs keep apart.
 let runView: RunView | undefined;
 let runCount = 0;
 let lastRunPanel = "";
+/** The runs going now, with their tabs. */
+const liveRuns = new Map<RunView, string>();
+
+/** A run's state changed: when it has just ended, a toast and the activity indicator's list. */
+function runChanged(view: RunView): void {
+  const panel = liveRuns.get(view);
+  activity.update();
+  if (!panel || !view.state.finished) return;
+  liveRuns.delete(view);
+  const s = view.state;
+  const f = view.state.finished;
+  const name = s.bidsDir.replace(/^\/data\/?/, "") || "the dataset";
+  const show = () => (dock.has(panel) ? dock.focus(panel) : viewResults(s.outputDir));
+  const done = s.runs.filter((r) => runStatus(s, r) === "done").length;
+  const unfinished = s.runs.filter((r) => runStatus(s, r) !== "done");
+  if (f.ok) {
+    toast(`QSM done for ${name}`, "info", { label: "View results", run: show });
+    activity.finished(`QSM done: ${name}`, true, show);
+  } else if (f.stopped) {
+    const by = f.error === "Stopped by you" ? "Stopped by you" : "QSM stopped before it finished";
+    toast(`${by}: ${name}${s.runs.length > 1 ? ` (${done} of ${s.runs.length} runs done)` : ""}`, "info", { label: "Re-run", run: () => rerunRuns(s, unfinished) });
+    activity.finished(`Stopped: ${name}`, false, show);
+  } else {
+    toast(`QSM failed for ${name}${s.runs.length > 1 ? ` (${done} of ${s.runs.length} runs done)` : ""}`, "error", { label: "Details", run: show });
+    activity.finished(`QSM failed: ${name}`, false, show);
+  }
+}
 function runFollower(): { event(json: string): void; readonly emitted: boolean; ended(stopped: boolean): void } {
   let view: RunView | undefined;
   let emitted = false;
@@ -1124,10 +1171,11 @@ function runFollower(): { event(json: string): void; readonly emitted: boolean; 
       }
       emitted = true;
       if (event.event === "run_started") {
-        view = runView = new RunView({ ...resultsHost(), changed: (state) => guide.runChanged(state) }, event);
+        const created: RunView = view = runView = new RunView({ ...resultsHost(), changed: () => runChanged(created) }, event);
         lastRunPanel = `run:${++runCount}`;
+        liveRuns.set(created, lastRunPanel);
         openView(lastRunPanel, `QSM run ${runCount}`, view, `qsmxt run · ${event.output_dir}`);
-        guide.runChanged(view.state);
+        activity.update();
         return;
       }
       view?.handle(event);
@@ -1189,7 +1237,7 @@ const jobs = new Jobs({
 });
 dock.newTerminal = (group) => jobs.newShell({ referenceGroup: group, direction: "within" });
 
-// The running TUI (tuilink.ts): what it has chosen, shown in the terminal's header and the banner.
+// The running TUI (tuilink.ts): what it has chosen, shown in the terminal's header.
 let tuiState: TuiState | undefined;
 const tuiStateElement = $("#tui-state");
 function showTuiState(state: TuiState | undefined): void {
@@ -1285,9 +1333,7 @@ async function command(line: string): Promise<number | undefined> {
  * and over several runs, a process per run with one run view (split.ts).
  */
 async function runQsmJob(args: string[], line: string): Promise<number | undefined> {
-  setStatus("Planning the run…", "busy");
   const plan = await planOf(args, quiet, vfs);
-  setStatus("Ready", "ready");
   if (!plan) return jobs.run(line);
   const heavy = plan.runs.filter((r) => r.memory_bytes > MEMORY_WARN_BYTES);
   if (heavy.length) {
@@ -1459,7 +1505,7 @@ const guide = new Guide({
   },
   deleteData: (path) => void deleteData(path),
   rerun: (state, runs) => rerunRuns(state, runs),
-}, $("#banner"));
+});
 
 /** The bytes under `path` (from the files' sizes; nothing is read). */
 function bytesUnder(path: string): number {
@@ -1653,11 +1699,11 @@ const shell = new Shell(terminal, vfs, {
   },
   open: (path) => openFile(path),
   example: fetchExample,
-  busy(running, args) {
+  busy(running) {
     stopButton.disabled = !running;
     // The TUI button stays on while the TUI runs, to bring it back to the keyboard.
     tuiButton.disabled = running && !shell.tuiRunning;
-    setStatus(running ? `Running qsmxt ${args?.join(" ") ?? ""}` : "Ready", running ? "busy" : "ready");
+    activity.update();
     if (!running) showTuiState(undefined);
     if (!running && dock.api.getPanel("terminal")?.api.isVisible) terminal.focus();
   },
@@ -1751,25 +1797,53 @@ const welcome = new Welcome({
   pending: () => recogniser.pending,
 });
 recogniser.onUpdate(() => welcome.refresh());
-recogniser.onUpdate(() => showActivity());
-// After the dock has settled which tabs show.
-dock.onActive(() => setTimeout(showActivity, 0));
-dock.api.onDidLayoutChange(() => setTimeout(showActivity, 0));
 
-// A download or upload in the header while the Welcome tab (where its card is) is not in view:
-// one compact item that goes there.
-const activityButton = $<HTMLButtonElement>("#activity");
-activityButton.addEventListener("click", () => showWelcome());
-function showActivity(): void {
-  const p = recogniser.pending.find((x) => !x.finished && !x.error);
-  const welcomeShown = !!dock.api.getPanel("welcome")?.api.isVisible;
-  activityButton.hidden = !p || welcomeShown;
-  if (!p || welcomeShown) return;
-  const name = p.path.replace(/^\/data\/?/, "") || "/data";
-  const counts = p.total ? ` · ${p.done} / ${p.total} files${p.bytes ? ` · ${(p.bytes / 1e6).toFixed(0)} MB` : ""}` : "";
-  (activityButton.querySelector(".header-activity-text") as HTMLElement).textContent = `${name}${counts}`;
-  (activityButton.querySelector(".header-activity-bar > span") as HTMLElement).style.width = p.total ? `${Math.round((100 * p.done) / p.total)}%` : "30%";
+// The header's activity indicator (activity.ts): every task going now, from the live state.
+/** A file QSMxT is fetching now (a model's weights), while it comes. */
+let fetching: { name: string; done: number; total: number } | undefined;
+function liveTasks(): Task[] {
+  const tasks: Task[] = [];
+  for (const [view, panel] of liveRuns) {
+    const s = view.state;
+    if (s.finished) continue;
+    const step = [...s.steps].reverse().find((x) => x.seconds === undefined) ?? s.steps[s.steps.length - 1];
+    const current = step?.run ?? s.runs.find((r) => !s.done?.[r]) ?? s.runs[0] ?? "";
+    const at = s.runs.indexOf(current);
+    const finishedRuns = s.runs.filter((r) => s.done?.[r]).length;
+    const what = step ? (step.seconds === undefined && step.what) || step.label : "Starting";
+    tasks.push({
+      label: current.replace(/_/g, " · ") || (s.bidsDir.split("/").pop() ?? "QSM"),
+      detail: `${what}${s.runs.length > 1 ? ` (${at + 1}/${s.runs.length})` : ""}`,
+      progress: s.runs.length > 1 ? finishedRuns / s.runs.length : undefined,
+      open: () => dock.has(panel) && dock.focus(panel),
+    });
+  }
+  // Jobs that are not a run with a view (conversions, checks), and the terminal's command.
+  const followed = liveRuns.size > 0;
+  for (const j of jobs.active) {
+    if (followed && /^QSM run/.test(j.title)) continue;
+    tasks.push({ label: j.title, detail: j.queued ? "queued" : undefined, open: () => dock.focus(j.id) });
+  }
+  if (shell.busy && !shell.tuiRunning && !(followed && /^run\b/.test(shell.current))) {
+    tasks.push({ label: `qsmxt ${shell.current}`.trim(), open: () => { dock.reopen("terminal"); terminal.focus(); } });
+  }
+  for (const p of recogniser.pending) {
+    if (p.finished || p.error) continue;
+    tasks.push({
+      label: `${p.kind === "Upload" ? "Uploading" : "Downloading"} ${p.path.replace(/^\/data\/?/, "") || "/data"}`,
+      detail: p.total ? `${p.done} / ${p.total} files${p.bytes ? ` · ${(p.bytes / 1e6).toFixed(0)} MB` : ""}` : undefined,
+      progress: p.total ? p.done / p.total : undefined,
+      open: () => showWelcome(),
+    });
+  }
+  if (fetching) {
+    tasks.push({ label: `Downloading ${fetching.name}`, detail: fetching.total ? `${(fetching.done / 1e6).toFixed(0)} of ${(fetching.total / 1e6).toFixed(0)} MB` : `${(fetching.done / 1e6).toFixed(0)} MB`, progress: fetching.total ? fetching.done / fetching.total : undefined });
+  }
+  return tasks;
 }
+const activity = new ActivityIndicator($<HTMLButtonElement>("#activity"), liveTasks);
+recogniser.onUpdate(() => activity.update());
+jobs.onChange(() => activity.update());
 recogniser.onUpdate(() => maskPreview?.datasetsChanged());
 guide.onTuiChange(() => welcome.refresh());
 function showWelcome(activate = true): void {

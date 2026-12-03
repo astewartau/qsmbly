@@ -138,7 +138,7 @@ export type Found =
 
 /** Something writing under /data (a download, an upload, a command), until `done`. */
 export interface Activity {
-  /** What it is doing now, for the banner and badges ("Downloading example data… 3/20 files"). */
+  /** What it is doing now, for the badges ("Downloading example data… 3/20 files"). */
   update(label: string): void;
   /** How far it has got: `done` of `total` files, `bytes` so far. */
   progress(done: number, total: number, bytes?: number): void;
@@ -254,7 +254,7 @@ export function niftiTarget(vfs: Vfs, dir: string): string {
  * Watches /data and keeps what each folder was recognised as. QSMxT is asked about a folder only
  * once nothing is writing there: no activity under way (a download, an upload, a command) and no
  * write for a moment ([`QUIET_MS`]). Until then a folder that changed is `arriving`, so the
- * banner and badges hold steady instead of flipping between states as files appear.
+ * badges hold steady instead of flipping between states as files appear.
  */
 export class Recogniser {
   readonly found = new Map<string, Found>();
@@ -300,7 +300,7 @@ export class Recogniser {
       this.words.delete(id);
       this.scopes.delete(id);
       if (!this.activities.delete(id)) return false;
-      // The banner says the files are being looked at, unless the activity's own card does.
+      // The badges say the files are being looked at, unless the activity's own card does.
       if (!this.pendings.has(id)) this.afterActivity = true;
       // It says it has finished writing its folder: no need to wait for a quiet moment there.
       if (scope !== undefined) {
@@ -397,7 +397,7 @@ export class Recogniser {
   }
 
   /**
-   * What is writing under /data now, for the banner: a command's activity (a download's or an
+   * What is writing under /data now: a command's activity (a download's or an
    * upload's is its own card, on the Welcome tab and in the header), or while files settle, a word.
    */
   get busy(): string | undefined {

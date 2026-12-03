@@ -11,7 +11,7 @@
 //   page or qsmxt.wasm is used as soon as it is published; the cached copy is for offline.
 // - A new version of this file replaces the cache's name, and the old caches are removed.
 
-const CACHE = "qsmxt-v1";
+const CACHE = "qsmxt-v2";
 const SCOPE = new URL("./", self.registration.scope.replace(/qsmxt$/, "")).pathname;
 /** At most this many hashed assets are kept (older builds' files go first). */
 const MAX_ASSETS = 400;

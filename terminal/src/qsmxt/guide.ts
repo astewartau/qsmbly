@@ -1,14 +1,14 @@
 /**
  * The page's guidance: badges on what the explorer recognised, context menus whose actions run
- * real `qsmxt` commands in the terminal (so they can be seen and copied), and a banner that says
- * in plain words what to do next. Every decision about the data is QSMxT's (see recognise.ts);
+ * real `qsmxt` commands in the terminal (so they can be seen and copied), and the Welcome and
+ * Datasets cards' status and actions. Every decision about the data is QSMxT's (see recognise.ts);
  * the page only offers its commands.
  */
 import type { Badge, MenuItem } from "../app/explorer.ts";
 import type { Entry } from "../app/files.ts";
 import { bidsSummary, dicomSummary, looseNifti, niftiCounts, niftiOf, niftiTarget, subjectFolders, type Found, type Recogniser } from "./recognise.ts";
 import { niftiRole } from "./outputs.ts";
-import { chiMap, runStatus, seconds, type RunState } from "./runview.ts";
+import type { RunState } from "./runview.ts";
 import type { TuiState } from "./tuilink.ts";
 import type { DirNode, Vfs } from "./vfs.ts";
 
@@ -117,17 +117,10 @@ function name(path: string): string {
 }
 
 export class Guide {
-  readonly element: HTMLElement;
-  private run: RunState | undefined;
   /** What the running TUI has chosen (tuilink.ts); undefined when no TUI runs. */
   private tuiState: TuiState | undefined;
-  private running = false;
-  private dismissed = false;
 
-  constructor(private readonly host: GuideHost, element: HTMLElement) {
-    this.element = element;
-    host.recogniser.onUpdate(() => this.render());
-  }
+  constructor(private readonly host: GuideHost) {}
 
   private abs(entry: Entry): string {
     return `/data/${entry.path}`;
@@ -313,7 +306,6 @@ export class Guide {
   tuiChanged(state: TuiState | undefined): void {
     const before = this.tuiState?.bids_dir;
     this.tuiState = state;
-    this.render();
     if (state?.bids_dir !== before) for (const listener of this.tuiListeners) listener();
   }
 
@@ -322,143 +314,5 @@ export class Guide {
   /** Calls `listener` when the TUI's dataset changes (the Welcome cards' "Back to the TUI"). */
   onTuiChange(listener: () => void): void {
     this.tuiListeners.push(listener);
-  }
-
-  /** The banner's text now, without its buttons (the Welcome tab shows it). */
-  get text(): string {
-    if (this.element.hidden) return "";
-    return [...this.element.querySelectorAll("span")].map((s) => s.textContent).join(" ").trim();
-  }
-
-  /** From the run's events. */
-  runChanged(state: RunState): void {
-    this.run = state;
-    this.running = !state.finished;
-    this.dismissed = false;
-    this.render();
-  }
-
-  /** The banner: the one next step that fits what is in /data now. */
-  render(): void {
-    const e = this.element;
-    const parts: (string | [string, () => void])[] = [];
-    let tone = "info";
-    const found = [...this.host.recogniser.found.values()].sort((a, b) => b.changed - a.changed);
-    const run = this.run;
-    if (run && this.running) {
-      const step = [...run.steps].reverse().find((s) => s.seconds === undefined) ?? run.steps[run.steps.length - 1];
-      tone = "busy";
-      // Which run of several, and its step: "run 2 of 3 (sub-2 · acq-x): Rescaling phase…".
-      const at = step ? run.runs.indexOf(step.run) : -1;
-      const which = run.runs.length > 1 && at >= 0 ? ` · run ${at + 1} of ${run.runs.length} (${step!.run.replace(/_/g, " · ")})` : run.runs.length === 1 ? ` · ${run.runs[0].replace(/_/g, " · ")}` : "";
-      parts.push(`Running QSM${which}${step ? `: ${(step.seconds === undefined && step.what) || step.label}…` : "…"}`, ["Show the run", () => this.host.showRun()]);
-    } else if (run?.finished && !this.dismissed) {
-      const f = run.finished;
-      tone = f.ok ? "ok" : "warn";
-      const done = run.runs.filter((r) => runStatus(run, r) === "done").length;
-      const unfinished = run.runs.filter((r) => runStatus(run, r) !== "done");
-      if (f.stopped) {
-        parts.push(`${f.error === "Stopped by you" ? "Stopped by you" : "QSM stopped before it finished"}${run.runs.length > 1 ? ` · ${done} of ${run.runs.length} runs done` : ""}`);
-        if (this.host.rerun && unfinished.length) parts.push(["Re-run", () => this.host.rerun?.(run, unfinished)]);
-        parts.push(["Show the run", () => this.host.showRun()]);
-      } else if (!f.ok && run.runs.length > 1 && done) {
-        // Some runs done, some failed: what there is, and where to see why.
-        parts.push(`${done} of ${run.runs.length} runs done, ${run.runs.length - done} failed (${seconds(f.seconds)}):`, ["Show the run", () => this.host.showRun()]);
-        parts.push(["Download results", () => this.host.download(run.outputDir)]);
-      } else if (f.ok) {
-        parts.push(`Done in ${seconds(f.seconds)}:`);
-        const chi = chiMap(run);
-        if (chi) parts.push(["View χ map", () => this.host.showRun()]);
-        if (f.methods) parts.push(["Methods text", () => this.host.openFile(f.methods!, "view")]);
-        parts.push(["Download results", () => this.host.download(run.outputDir)]);
-      } else {
-        parts.push(`QSM stopped: ${f.error ?? "see the terminal"}`, ["Show the run", () => this.host.showRun()]);
-      }
-    } else if (this.host.recogniser.busy) {
-      // Files are arriving: one steady line until they settle, then the next step.
-      tone = "busy";
-      parts.push(this.host.recogniser.busy);
-    } else {
-      const next = this.nextStep(found);
-      if (next) {
-        tone = next.tone;
-        parts.push(...next.parts);
-      }
-    }
-    if (!parts.length) {
-      e.hidden = true;
-      return;
-    }
-    e.hidden = false;
-    e.className = `banner ${tone}`;
-    e.replaceChildren(...parts.map((p) => {
-      if (typeof p === "string") {
-        const span = document.createElement("span");
-        span.textContent = p;
-        return span;
-      }
-      const b = document.createElement("button");
-      b.type = "button";
-      b.textContent = p[0];
-      b.addEventListener("click", p[1]);
-      return b;
-    }));
-    if (run?.finished && !this.running) {
-      const close = document.createElement("button");
-      close.type = "button";
-      close.className = "banner-close";
-      close.textContent = "×";
-      close.title = "Dismiss";
-      close.addEventListener("click", () => { this.dismissed = true; this.render(); });
-      e.append(close);
-    }
-  }
-
-  private nextStep(found: Found[]): { tone: string; parts: (string | [string, () => void])[] } | undefined {
-    const h = this.host;
-    const results = new Set(found.filter((f) => f.kind === "results").map((f) => f.path.replace(/\/derivatives\/qsmxt$/, "")));
-    // What a download's or upload's card is still showing has nothing to say here yet.
-    const carded = new Set(h.recogniser.pending.map((p) => p.path));
-    for (const f of found) {
-      if (carded.has(f.path)) continue;
-      if (f.kind === "bids") {
-        if (f.status === "arriving") continue;
-        if (f.status === "checking") return { tone: "busy", parts: [`Checking ${name(f.path)} with qsmxt validate…`] };
-        if (f.status === "failed") return { tone: "warn", parts: [`${name(f.path)} is not ready for QSM: ${f.error ?? "see qsmxt validate"}`, ["Details", () => void h.command(`qsmxt validate ${quote(f.path)}`)]] };
-        if (results.has(f.path)) continue;
-        const inTui = this.tuiState?.bids_dir === f.path;
-        return {
-          tone: "ok",
-          parts: [`BIDS ready: ${name(f.path)} (${bidsSummary(f.report)}). Run QSM?`,
-            [inTui ? "Back to the TUI" : "Open in TUI", () => h.tui(f.path)],
-            ["Run QSM (fast · RTS)", () => void h.command(runQsm(f.path, PRESETS[0][1]))]],
-        };
-      }
-      if (f.kind === "nifti") {
-        if (f.status !== "done") continue;
-        const target = niftiTarget(h.vfs, f.path);
-        if (h.recogniser.found.get(target)?.kind === "bids") continue;
-        const c = niftiCounts(f.report);
-        return {
-          tone: "info",
-          parts: [`These look like unorganised NIfTI files (${c.text} in ${name(f.path)}). Turn them into a BIDS dataset?`,
-            [subjectCount(h.vfs, f.path) ? `Create BIDS dataset from all ${subjectCount(h.vfs, f.path)} subfolders…` : "Create BIDS dataset…", () => h.createBids("nifti", [f.path], target)]],
-        };
-      }
-      if (f.kind === "dicom") {
-        if (f.status === "arriving") continue;
-        if (f.status === "checking") return { tone: "busy", parts: [`Reading the DICOM files in ${name(f.path)}…`] };
-        if (f.status === "failed") return { tone: "warn", parts: [`${name(f.path)}: ${f.error ?? "no DICOM series QSMxT can use"}`] };
-        const target = bidsTarget(h.vfs, f.path);
-        if (h.recogniser.found.get(target)?.kind === "bids") continue;
-        return {
-          tone: "ok",
-          parts: [`Found a ${dicomSummary(f.report)} in ${name(f.path)}. Convert to BIDS?`,
-            ["Create BIDS dataset…", () => h.createBids("dicom", [f.path], target)],
-            ["Convert and run QSM", () => void this.convertAndRun(f.path, target)]],
-        };
-      }
-    }
-    return undefined;
   }
 }

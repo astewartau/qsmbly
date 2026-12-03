@@ -27,7 +27,7 @@ export interface JobsHost {
   vfs: Vfs;
   /** Starts `qsmxt args` in `cwd`; its events go to `event`. Throws when it cannot start. */
   start(args: string[], cwd: string, output: (fd: number, data: Uint8Array) => void, size: () => [number, number], event: (json: string) => void): WasiProcess;
-  /** A follower of one process's run events (the run viewer and the banner): `event`, and
+  /** A follower of one process's run events (the run viewer and the activity indicator): `event`, and
    * whether any arrived. */
   follower(): { event(json: string): void; readonly emitted: boolean; ended?(stopped: boolean): void };
   /** After a process ends (the explorer, the "files written" toast unless its events showed them). */
@@ -93,6 +93,19 @@ export class Jobs {
   private count = 0;
   /** The last job tab opened: new ones go into its group. */
   private lastJob: string | undefined;
+  /** The job tabs open now. */
+  private readonly tabs = new Map<string, JobTab>();
+
+  /** The jobs running or waiting now (their tab's id and title). */
+  get active(): { id: string; title: string; line: string; queued: boolean }[] {
+    return [...this.tabs.values()].filter((t) => t.jobState === "running" || t.jobState === "queued")
+      .map((t) => ({ id: t.id, title: t.title, line: t.commandLine, queued: t.jobState === "queued" }));
+  }
+
+  /** A job tab closed. */
+  forget(id: string): void {
+    this.tabs.delete(id);
+  }
 
   constructor(readonly host: JobsHost) {}
 
@@ -168,6 +181,7 @@ export class Jobs {
     if (args[0] === "qsmxt") args.shift();
     const id = `job:${++this.count}`;
     const tab = new JobTab(this, id, title ?? jobTitle(args), line, args, script);
+    this.tabs.set(id, tab);
     this.host.dock.open({
       id, title: tab.title, tooltip: line, view: tab, preview: true, withTerminal: true,
       replaceable: () => tab.replaceable, position: this.position(),
@@ -272,6 +286,14 @@ class JobTab extends TermView {
       button("Copy command", () => void navigator.clipboard.writeText(line).then(() => toast("Command copied", "info"), () => toast("Could not copy"))),
       button("Close", () => void this.close()));
     this.element.append(bar, this.screen);
+  }
+
+  get jobState(): JobState {
+    return this.state;
+  }
+
+  get commandLine(): string {
+    return this.line;
   }
 
   /** Whether the next job may take this tab's place: it finished, and well. */
@@ -393,6 +415,7 @@ class JobTab extends TermView {
   dispose(): void {
     this.disposed = true;
     if (this.state === "running" || this.state === "queued") this.stop();
+    this.jobs.forget(this.id);
     super.dispose();
   }
 

@@ -97,7 +97,7 @@ export interface RunViewHost {
   download(dir: string): void;
   /** Downloads one run's outputs and records (of several). */
   downloadRun?(state: RunState, run: string): void;
-  /** The run's state changed (for the banner). */
+  /** The run's state changed (for the activity indicator and the end-of-run toast). */
   changed(state: RunState): void;
   /** Edits the run's mask in the TUI (its configuration loaded) with the Mask preview on the run. */
   tuneMask?(state: RunState, run: string): void;
@@ -575,10 +575,7 @@ export class RunView implements View {
       if (this.state.done?.[run]) continue;
       if (this.state.steps.some((x) => x.run === run)) (this.state.done ??= {})[run] = { ok: false, error: stopped ? "Stopped by you" : "It stopped" };
     }
-    this.handle({ event: "run_finished", time: last, ok: false, error: stopped ? "Stopped by you" : "QSMxT stopped before the run finished" } as RunEvent);
-    this.state.finished!.stopped = true;
-    this.renderHead();
-    this.host.changed(this.state);
+    this.handle({ event: "run_finished", time: last, ok: false, stopped: true, error: stopped ? "Stopped by you" : "QSMxT stopped before the run finished" } as RunEvent);
   }
 
   handle(event: RunEvent): void {
@@ -618,7 +615,7 @@ export class RunView implements View {
         for (const step of s.steps) if (step.run === event.run && step.seconds === undefined) Object.assign(step, { failed: !event.ok, seconds: 0 });
         break;
       case "run_finished":
-        s.finished = { ok: Boolean(event.ok), error: event.error ? String(event.error) : undefined, methods: event.methods ? String(event.methods) : undefined, seconds: event.time };
+        s.finished = { ok: Boolean(event.ok), error: event.error ? String(event.error) : undefined, methods: event.methods ? String(event.methods) : undefined, seconds: event.time, stopped: event.stopped ? true : undefined };
         // A step still under way did not finish: its run failed or was stopped.
         for (const step of s.steps) if (step.seconds === undefined) Object.assign(step, { failed: true, seconds: 0 });
         this.finish();
