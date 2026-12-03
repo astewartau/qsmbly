@@ -211,7 +211,7 @@ export class PipelinesPanel {
     const datasets = this.bidsDatasets();
     const items: MenuEntry[] = [
       ["Run on…", () => popupMenu(anchor, datasets.length
-        ? datasets.map((f): MenuEntry => [`Run on ${f.path.replace(/^\/data\//, "")}`, () => h.command(`qsmxt run ${quoteArg(f.path)} --pipeline ${quoteArg(item.arg)}`)])
+        ? datasets.map((f): MenuEntry => [`Run on ${f.path.replace(/^\/data\//, "")}`, () => h.command(`qsmxt run ${quoteArg(f.path)}${item.kind === "default" ? "" : ` --pipeline ${quoteArg(item.arg)} --variant`}`)])
         : [["No BIDS dataset in /data yet", null]]), { disabled: !!item.unavailable && !datasets.length }],
       ["Open in TUI", () => this.open(item)],
     ];

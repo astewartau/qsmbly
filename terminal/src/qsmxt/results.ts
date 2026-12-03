@@ -5,6 +5,7 @@
  * `<prefix>_runrecord.json` (the steps' names); the outputs' names and kinds follow from their
  * BIDS file names, as `qsmxt run` names them in its events.
  */
+import { datasetOf, variantName } from "./datamodel.ts";
 import type { Output, RunState } from "./runview.ts";
 import { describe } from "./outputs.ts";
 import type { Vfs } from "./vfs.ts";
@@ -31,7 +32,7 @@ function json<T>(vfs: Vfs, path: string): T | undefined {
 /** The runs QSMxT finished in `deriv`, as one run view's state; undefined when there are none. */
 export function resultsFromDisk(vfs: Vfs, deriv: string): RunState | undefined {
   const states = [...vfs.walk(`${deriv}/workflow`)].map(([path]) => path).filter((p) => p.endsWith("/.pipeline_state.json")).sort();
-  const state: RunState = { bidsDir: deriv.replace(/\/derivatives\/qsmxt$/, ""), outputDir: deriv, runs: [], steps: [], outputs: [], warnings: [] };
+  const state: RunState = { bidsDir: datasetOf(deriv), outputDir: deriv, runs: [], steps: [], outputs: [], warnings: [], variant: variantName(vfs, deriv) };
   for (const file of states) {
     const ps = json<PipelineState>(vfs, file);
     if (!ps?.completed_steps || !ps.run_key) continue;

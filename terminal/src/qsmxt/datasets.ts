@@ -9,7 +9,7 @@
  */
 import { popupMenu, type MenuEntry } from "./runhead.ts";
 import { runMenu, type PipelinesHost } from "./pipelines.ts";
-import { customMasks, keyParts, runResults, type RunResult } from "./datamodel.ts";
+import { customMasks, datasetOf, keyParts, runResults, type RunResult } from "./datamodel.ts";
 import type { DataCard, Guide } from "./guide.ts";
 import type { Found, Recogniser, ValidateReport } from "./recognise.ts";
 import type { Vfs } from "./vfs.ts";
@@ -115,7 +115,7 @@ export class DatasetsView {
     const out: { found: Found; results?: Found }[] = [];
     for (const f of found.sort((a, b) => a.path.localeCompare(b.path))) {
       if (f.kind === "results") {
-        const source = f.path.replace(/\/derivatives\/qsmxt$/, "");
+        const source = datasetOf(f.path);
         if (bids.has(source)) continue;
       }
       const results = f.kind === "bids" ? found.find((r) => r.kind === "results" && r.path === `${f.path}/derivatives/qsmxt`) : undefined;

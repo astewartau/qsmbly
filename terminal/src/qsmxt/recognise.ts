@@ -4,6 +4,7 @@
  * comes from QSMxT itself (`qsmxt validate --json`, `qsmxt dicom-convert --dry-run --json`), run
  * in the background, out of sight of the terminal.
  */
+import { RESULTS_DIR } from "./datamodel.ts";
 import type { DirNode, FileNode, Vfs } from "./vfs.ts";
 
 /** `qsmxt validate --json`. */
@@ -466,7 +467,7 @@ export class Recogniser {
           continue;
         }
         const description = node.children.get("dataset_description.json");
-        if (/\/derivatives\/qsmxt$/.test(child)) {
+        if (RESULTS_DIR.test(child)) {
           seen.add(child);
           const s = summarise(node, false);
           this.found.set(child, { kind: "results", path: child, changed: s.newest });

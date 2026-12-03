@@ -19,10 +19,43 @@ export interface ResultsSource {
   deriv: string;
 }
 
-/** The results folders of `bids`: the plain one, when it is there. */
+/** A results folder: the plain one (`derivatives/qsmxt`) or a named variant's. */
+export const RESULTS_DIR = /\/derivatives\/(qsmxt|qsmxt-variants\/[^/]+)$/;
+
+/** The dataset a results folder belongs to. */
+export function datasetOf(deriv: string): string {
+  return deriv.replace(RESULTS_DIR, "");
+}
+
+/** A results folder's variant (its slug), undefined for the plain results. */
+export function variantOf(deriv: string): string | undefined {
+  return deriv.match(/\/derivatives\/qsmxt-variants\/([^/]+)$/)?.[1];
+}
+
+/** A variant's name, from its `variant.json` (else its slug). */
+export function variantName(vfs: Vfs, deriv: string): string | undefined {
+  const slug = variantOf(deriv);
+  if (!slug) return undefined;
+  try {
+    return (JSON.parse(new TextDecoder().decode(vfs.readFile(`${deriv}/variant.json`))) as { name?: string }).name || slug;
+  } catch {
+    return slug;
+  }
+}
+
+/** The results folders of `bids`: the plain one, then each named variant's (`qsmxt run --variant`). */
 export function resultsSources(vfs: Vfs, bids: string): ResultsSource[] {
+  const out: ResultsSource[] = [];
   const plain = `${bids}/derivatives/qsmxt`;
-  return vfs.exists(plain) ? [{ dataset: bids, deriv: plain }] : [];
+  if (vfs.exists(plain)) out.push({ dataset: bids, deriv: plain });
+  try {
+    for (const [name, node] of vfs.list(`${bids}/derivatives/qsmxt-variants`)) {
+      if (node.kind !== "dir" || ["steps", "sweeps", "compare"].includes(name)) continue;
+      const deriv = `${bids}/derivatives/qsmxt-variants/${name}`;
+      out.push({ dataset: bids, variant: variantName(vfs, deriv), deriv });
+    }
+  } catch {}
+  return out;
 }
 
 /** Each run's result in `deriv`, by run key. */

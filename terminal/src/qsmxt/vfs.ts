@@ -97,8 +97,27 @@ export class Vfs {
   private resident = new Map<FileNode, number>();
   private residentBytes = 0;
   private loading = new WeakMap<FileNode, Promise<FileNode>>();
-  /** Loads from stored copies so far, and their bytes and time (for measuring). */
-  readonly loads = { files: 0, bytes: 0, ms: 0 };
+  /** Loads from stored copies so far, and their bytes and time; `again`: files read a second time
+   * (dropped meanwhile), for measuring. */
+  readonly loads = { files: 0, bytes: 0, ms: 0, again: 0 };
+  private everLoaded = new WeakSet<FileNode>();
+  /** Runs going now ([`hold`]): what they read stays in memory until they end. */
+  private holds = 0;
+
+  /**
+   * While a run goes, the files it has read stay in memory (up to twice the usual amount), so a
+   * file it reads again is not read from storage again; `release` when it ends.
+   */
+  hold(): () => void {
+    this.holds++;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.holds--;
+      this.trim();
+    };
+  }
 
   /** `file`'s bytes in memory: read from its stored copy if they are not. */
   ensure(file: FileNode): Promise<FileNode> {
@@ -116,6 +135,8 @@ export class Vfs {
       file.loaded = true;
       file.head = undefined;
       this.loads.files++;
+      if (this.everLoaded.has(file)) this.loads.again++;
+      this.everLoaded.add(file);
       this.loads.bytes += bytes.length;
       this.loads.ms += performance.now() - started;
       this.touch(file);
@@ -156,8 +177,9 @@ export class Vfs {
 
   /** Drops the least recently used unchanged files' bytes until about `limitBytes` are kept. */
   trim(): void {
+    const limit = this.holds ? 2 * this.limitBytes : this.limitBytes;
     for (const [file, bytes] of this.resident) {
-      if (this.residentBytes <= this.limitBytes) break;
+      if (this.residentBytes <= limit) break;
       this.resident.delete(file);
       this.residentBytes -= bytes;
       // Small files stay: they are read at once on restore, and read synchronously (sidecars,

@@ -4,6 +4,7 @@
  * Datasets cards' status and actions. Every decision about the data is QSMxT's (see recognise.ts);
  * the page only offers its commands.
  */
+import { datasetOf } from "./datamodel.ts";
 import type { Badge, MenuItem } from "../app/explorer.ts";
 import type { Entry } from "../app/files.ts";
 import { bidsSummary, dicomSummary, looseNifti, niftiCounts, niftiOf, niftiTarget, subjectFolders, type Found, type Recogniser } from "./recognise.ts";
@@ -250,7 +251,7 @@ export class Guide {
           return false;
         }
       }).length;
-      const dataset = h.recogniser.found.get(f.path.replace(/\/derivatives\/qsmxt$/, ""));
+      const dataset = h.recogniser.found.get(datasetOf(f.path));
       const total = dataset?.kind === "bids" ? dataset.report?.runs.length : undefined;
       const detail = finished ? `${total && total > 1 ? `${finished} of ${total} runs` : `${finished} run${finished === 1 ? "" : "s"}`} written by qsmxt run` : "Written by qsmxt run";
       return { path, kind: "QSMxT results", detail, tone: "ok", actions };

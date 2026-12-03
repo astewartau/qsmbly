@@ -3,6 +3,7 @@
  * threads), in an xterm.js terminal, with the files at /data in an explorer and NiiVue tabs, all
  * in a docking layout (dock.ts).
  */
+import { datasetOf, resultsSources, variantOf } from "./datamodel.ts";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal, type ILink } from "@xterm/xterm";
 import { Gunzip } from "fflate";
@@ -364,6 +365,11 @@ function resultsHost(): Omit<RunViewHost, "changed"> {
     rerun: (state, runs) => rerunRuns(state, runs),
     masks: customMaskHost(),
     viewInputs: (bids, run) => viewDataset(bids, run),
+    variants: (bids) => resultsSources(vfs, bids).map((r) => ({ label: r.variant ?? "QSMxT results (derivatives/qsmxt)", deriv: r.deriv })),
+    switchResults: (from, to, run) => {
+      viewResults(to, run);
+      if (from !== to && dock.has(`results:${to}`)) dock.close(`results:${from}`);
+    },
   };
 }
 
@@ -389,9 +395,11 @@ const openDatasets = new Map<string, WeakRef<DatasetView>>();
  * pipeline_config.toml), a process per run as any run of several.
  */
 function rerunRuns(state: RunState, runs: string[]): void {
-  const out = state.outputDir.replace(/\/derivatives\/qsmxt$/, "");
+  const out = datasetOf(state.outputDir);
   const config = `${state.outputDir}/pipeline_config.toml`;
-  const words = ["qsmxt", "run", quote(state.bidsDir), ...(out && out !== state.bidsDir ? [quote(out)] : []),
+  // A variant's runs again go to that variant.
+  const variant = variantOf(state.outputDir);
+  const words = ["qsmxt", "run", quote(state.bidsDir), ...(out && out !== state.bidsDir ? [quote(out)] : []), ...(variant ? ["--variant", quote(variant)] : []),
     ...(vfs.exists(config) ? ["--config", quote(config)] : []), "--include", ...runs.map(quote)];
   void command(words.join(" "));
 }
@@ -423,7 +431,7 @@ function viewResults(deriv: string, run?: string): void {
   if (!state) return toast(`No finished QSMxT runs in ${deriv.replace(/^\/data\//, "")} yet.`, "info");
   const view = new RunView({ ...resultsHost(), changed: () => {} }, { ...state, saved: true });
   const name = state.bidsDir.replace(/^\/data\//, "");
-  openView(`results:${deriv}`, `Results · ${name}`, view, deriv);
+  openView(`results:${deriv}`, `Results · ${name}${state.variant ? ` · ${state.variant}` : ""}`, view, deriv);
   lastResults = new WeakRef(view);
   if (run) view.selectRun(run);
 }
@@ -1255,7 +1263,12 @@ function startProcess(args: string[], cwd: string, output: (fd: number, data: Ui
     event(json);
   };
   const process = new WasiProcess({ module, args: ["qsmxt", ...args], env: { ...environment(), PWD: cwd }, cwd, vfs, host: { ...host, event: followed }, output, size });
-  if (args[0] === "run" && !args.includes("--dry-run")) sampleProcess(vfs, () => process.memoryBytes, process.exited, () => runView?.state, () => runs);
+  if (args[0] === "run" && !args.includes("--dry-run")) {
+    sampleProcess(vfs, () => process.memoryBytes, process.exited, () => runView?.state, () => runs);
+    // What the run reads stays in memory while it goes (vfs.ts hold).
+    const release = vfs.hold();
+    void process.exited.then(release);
+  }
   return process;
 }
 

@@ -175,7 +175,8 @@ export function runMenu(host: PipelinesHost, anchor: HTMLElement, bids: string, 
   const custom = [...readLibrary(host.vfs).map((p) => ({ p, tag: "" })), ...readDatasetPipelines(host.vfs, bids).map((p) => ({ p, tag: " · this dataset" }))];
   if (custom.length) {
     items.push(["Custom pipelines", null]);
-    for (const { p, tag } of custom) items.push([`Run ${p.name}${tag}`, () => run(["--pipeline", quoteArg(p.slug)]), { title: p.description }]);
+    // A pipeline's results are its variant's (derivatives/qsmxt-variants/<its name>), beside the others.
+    for (const { p, tag } of custom) items.push([`Run ${p.name}${tag}`, () => run(["--pipeline", quoteArg(p.slug), "--variant"]), { title: p.description }]);
   }
   items.push(["Defaults", null], ["Run QSMxT defaults", () => run([])]);
   const builtIns = new Map<string, { name: string; ok: boolean; reason?: string }>();
@@ -189,7 +190,7 @@ export function runMenu(host: PipelinesHost, anchor: HTMLElement, bids: string, 
   if (builtIns.size) {
     items.push(["Toolbox pipelines", null]);
     const short = shortNames([...builtIns.values()].map((b) => b.name));
-    for (const [id, b] of builtIns) items.push([`Run ${short.get(b.name) ?? b.name}`, () => run(["--pipeline", quoteArg(id)]), { disabled: !b.ok, title: b.ok ? b.name : `${b.name}: ${b.reason}` }]);
+    for (const [id, b] of builtIns) items.push([`Run ${short.get(b.name) ?? b.name}`, () => run(["--pipeline", quoteArg(id), "--variant"]), { disabled: !b.ok, title: b.ok ? b.name : `${b.name}: ${b.reason}` }]);
   }
   popupMenu(anchor, items);
 }

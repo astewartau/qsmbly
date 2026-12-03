@@ -109,6 +109,10 @@ export interface RunViewHost {
   rerun?(state: RunState, runs: string[]): void;
   /** What the custom masks' list needs (custommasks.ts). */
   masks?: CustomMaskHost;
+  /** The dataset's results folders (the plain one and each variant's), for the header's picker. */
+  variants?(bids: string): { label: string; deriv: string }[];
+  /** Shows results folder `deriv` in this view's place, on run `run`. */
+  switchResults?(from: string, to: string, run?: string): void;
   /** Shows the run's log (its job's tab, or the terminal), while it is followed. */
   showLog?(): void;
   /** View dataset on run `run`'s inputs. */
@@ -448,7 +452,21 @@ export class RunView implements View {
       back.addEventListener("click", () => this.showGrid());
       parts.unshift(back);
     }
-    if (s.variant) parts.splice(1, 0, el("span", "run-badge", s.variant));
+    // Results of a dataset with several variants: which one, as a picker (Phase 8).
+    const variants = s.saved ? this.host.variants?.(s.bidsDir) ?? [] : [];
+    if (variants.length > 1 && this.host.switchResults) {
+      const pick = el("select", "run-variant");
+      pick.setAttribute("aria-label", "Which results (variant)");
+      pick.title = "This dataset's results: the plain ones and each named variant's";
+      for (const v of variants) {
+        const o = el("option", "", v.label);
+        o.value = v.deriv;
+        pick.append(o);
+      }
+      pick.value = s.outputDir;
+      pick.addEventListener("change", () => this.host.switchResults?.(s.outputDir, pick.value, this.selected));
+      parts.splice(1, 0, pick);
+    } else if (s.variant) parts.splice(1, 0, el("span", "run-badge", s.variant));
     const statuses = s.runs.map((r) => runStatus(s, r));
     const failed = statuses.filter((x) => x === "failed").length;
     const done = statuses.filter((x) => x === "done").length;
