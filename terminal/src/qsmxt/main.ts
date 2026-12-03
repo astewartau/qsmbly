@@ -30,7 +30,6 @@ import { downloadZip as zipDownload, type ZipItem } from "./download.ts";
 import { LIBRARY, saveTuiAsPipeline, type PipelinesHost } from "./pipelines.ts";
 import { stopAndClose } from "./jobs.ts";
 import { PipelinesPanel } from "./pipelinespanel.ts";
-import { QcGrid } from "./qcgrid.ts";
 import { QuietServer } from "./quietserver.ts";
 import { DatasetsView } from "./datasets.ts";
 import { TuiPreviewView, type TuiPreview } from "./tuipreview.ts";
@@ -348,7 +347,6 @@ function resultsHost(): Omit<RunViewHost, "changed"> {
     note: (text) => toast(text, "info"),
     rerun: (state, runs) => rerunRuns(state, runs),
     masks: customMaskHost(),
-    grid: (state) => openGrid(state),
   };
 }
 
@@ -374,13 +372,6 @@ function customMaskHost(): CustomMaskHost {
   };
 }
 
-/** The QC grid of a dataset's results (qcgrid.ts), in a tab of its own. */
-function openGrid(from: RunState | string): void {
-  const state = typeof from === "string" ? resultsFromDisk(vfs, from) : from;
-  if (!state) return toast("No finished QSMxT runs there yet.", "info");
-  const grid = new QcGrid({ vfs, open: (run) => viewResults(state.outputDir, run) }, state);
-  openView(`grid:${state.outputDir}`, `Grid · ${state.bidsDir.replace(/^\/data\//, "")}`, grid, state.outputDir);
-}
 
 /** The results view opened last, while it is open (for tests). */
 let lastResults: WeakRef<RunView> | undefined;
@@ -1433,7 +1424,6 @@ const guide = new Guide({
   buildBids: (files, target) => openBidsBuilder(files, target),
   createBids: (from, inputs, target) => createBids(from, inputs, target),
   viewResults: (deriv) => viewResults(deriv),
-  grid: (deriv) => openGrid(deriv),
   tui,
 }, $("#banner"));
 

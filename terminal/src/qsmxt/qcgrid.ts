@@ -15,6 +15,10 @@ import { customMasks } from "./datamodel.ts";
 import { axisOf, maskExtent, outerEdge, readNifti, sliceAt, type Plane, type Volume } from "./nifti.ts";
 import { runLabel } from "./runhead.ts";
 import { chiMap, runStatus, type Output, type RunState } from "./runview.ts";
+
+const NIFTI = /\.nii(\.gz)?$/i;
+/** The kinds of output a tile can show. */
+const TILE_KINDS = new Set(["chi", "mask", "field", "magnitude", "relaxometry", "swi", "phase"]);
 import type { Vfs } from "./vfs.ts";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
@@ -42,6 +46,15 @@ interface Settings {
   min: number;
   max: number;
   outline: boolean;
+  /** What the tiles show: an output's label (χ map, the brain mask, the local field, …). */
+  output?: string;
+}
+
+/** The window an output is first shown with: χ in ppm, a mask 0–1, else from the first tile. */
+function defaultWindow(o: Output | undefined): [number, number] | undefined {
+  if (!o || o.kind === "chi") return [-0.1, 0.1];
+  if (o.kind === "mask") return [0, 1];
+  return undefined;
 }
 
 export class QcGrid implements View {
@@ -53,6 +66,10 @@ export class QcGrid implements View {
   private settings: Settings = { plane: "axial", fraction: 0.5, min: -0.1, max: 0.1, outline: false };
   private queue: Promise<void> = Promise.resolve();
   private drawn = new WeakMap<HTMLElement, string>();
+  private minInput!: HTMLInputElement;
+  private maxInput!: HTMLInputElement;
+  /** The window comes from the first tile drawn (an output without a fixed one). */
+  private autoWindow = false;
 
   constructor(private readonly host: GridHost, private readonly state: RunState) {
     try {
@@ -124,8 +141,9 @@ export class QcGrid implements View {
       });
       return input;
     };
-    windowBox.append(el("span", "", "Window"), number(this.settings.min, "Window minimum", (v) => { this.settings.min = v; }),
-      el("span", "", "to"), number(this.settings.max, "Window maximum", (v) => { this.settings.max = v; }), el("span", "muted", "ppm"));
+    this.minInput = number(this.settings.min, "Window minimum", (v) => { this.settings.min = v; this.autoWindow = false; });
+    this.maxInput = number(this.settings.max, "Window maximum", (v) => { this.settings.max = v; this.autoWindow = false; });
+    windowBox.append(el("span", "", "Window"), this.minInput, el("span", "", "to"), this.maxInput);
     const outline = el("button", `viewer-look-button wide${this.settings.outline ? " on" : ""}`, "Mask outline");
     outline.type = "button";
     outline.addEventListener("click", () => {
@@ -133,8 +151,53 @@ export class QcGrid implements View {
       outline.classList.toggle("on", this.settings.outline);
       this.changed();
     });
-    bar.append(planes, sliceBox, windowBox, outline);
+    // What the tiles show: χ, the brain mask, a field, the magnitude, …
+    const choices = this.choices();
+    const output = el("select", "qc-output");
+    output.setAttribute("aria-label", "What the tiles show");
+    for (const label of choices) {
+      const option = el("option", "", label);
+      option.value = label;
+      output.append(option);
+    }
+    output.value = this.settings.output && choices.includes(this.settings.output) ? this.settings.output : choices[0] ?? "";
+    this.settings.output = output.value || undefined;
+    output.addEventListener("change", () => {
+      this.settings.output = output.value;
+      // Its own window: χ's and a mask's fixed, others from the first tile drawn.
+      const first = this.state.runs.map((r) => this.shownOutput(r)).find(Boolean);
+      const w = defaultWindow(first);
+      this.autoWindow = !w;
+      if (w) [this.settings.min, this.settings.max] = w;
+      this.updateWindowInputs();
+      this.rebuildTiles();
+      this.changed();
+    });
+    bar.append(output, planes, sliceBox, windowBox, outline);
     return bar;
+  }
+
+  /** The outputs the tiles can show, by label (one image per run: no per-echo ones). */
+  private choices(): string[] {
+    const labels: string[] = [];
+    for (const o of this.state.outputs) {
+      if (!NIFTI.test(o.path) || !TILE_KINDS.has(o.kind) || /_echo-\d+_/.test(o.path) || labels.includes(o.label)) continue;
+      labels.push(o.label);
+    }
+    // χ first, then the masks, then the rest as written.
+    const rank = (l: string) => {
+      const o = this.state.outputs.find((x) => x.label === l)!;
+      return o.kind === "chi" ? (o.published ? 0 : 1) : o.kind === "mask" ? 2 : 3;
+    };
+    return labels.sort((a, b) => rank(a) - rank(b));
+  }
+
+  /** The output a run's tile shows. */
+  private shownOutput(run: string): Output | undefined {
+    const label = this.settings.output;
+    if (!label) return chiMap(this.state, run);
+    const matches = this.state.outputs.filter((o) => o.run === run && o.label === label && NIFTI.test(o.path) && !/_echo-\d+_/.test(o.path));
+    return matches.find((o) => o.published) ?? matches.pop();
   }
 
   private changed(): void {
@@ -143,18 +206,31 @@ export class QcGrid implements View {
     this.drawVisible();
   }
 
+  private updateWindowInputs(): void {
+    this.minInput.value = String(+this.settings.min.toPrecision(4));
+    this.maxInput.value = String(+this.settings.max.toPrecision(4));
+  }
+
+  /** The tiles again (another output: which runs have one changes). */
+  private rebuildTiles(): void {
+    for (const t of this.tiles.querySelectorAll("button")) this.observer.unobserve(t);
+    this.visible.clear();
+    this.tiles.replaceChildren();
+    this.build();
+  }
+
   private build(): void {
     const masks = customMasks(this.host.vfs, this.state.bidsDir);
     for (const run of this.state.runs) {
       const failed = runStatus(this.state, run) === "failed";
-      const chi = chiMap(this.state, run);
+      const chi = this.shownOutput(run);
       const tile = el("button", `qc-tile${failed ? " failed" : ""}`);
       tile.type = "button";
       tile.dataset.run = run;
       tile.title = `${runLabel(run)}${failed ? " · failed" : ""}${masks.has(run) ? " · custom mask" : ""}\nClick: open it in the results view`;
       const frame = el("div", "qc-frame");
       if (chi) frame.append(el("canvas", "qc-canvas"));
-      else frame.append(el("span", "qc-missing", failed ? "✗" : "no χ map"));
+      else frame.append(el("span", "qc-missing", failed ? "✗" : "not made"));
       const label = el("span", "qc-label", runLabel(run));
       if (masks.has(run)) label.prepend(el("span", "qc-mark", "● "));
       if (failed) label.prepend(el("span", "qc-fail", "✗ "));
@@ -205,7 +281,7 @@ export class QcGrid implements View {
     if (!tile.isConnected) return;
     const run = tile.dataset.run!;
     const canvas = tile.querySelector<HTMLCanvasElement>("canvas");
-    const chi = await this.volume(chiMap(this.state, run)?.path);
+    const chi = await this.volume(this.shownOutput(run)?.path);
     if (!canvas || !chi) return;
     const { plane, fraction, min, max, outline } = this.settings;
     const maskVolume = await this.volume(this.brainMask(run)?.path);
@@ -227,10 +303,24 @@ export class QcGrid implements View {
       const mr = Math.round((r1 - r0 + 1) * 0.05);
       [c0, c1, r0, r1] = [Math.max(0, c0 - mc), Math.min(s.width - 1, c1 + mc), Math.max(0, r0 - mr), Math.min(s.height - 1, r1 + mr)];
     }
+    if (this.autoWindow) {
+      // The first tile drawn sets the window for all: its 2nd to 98th percentile.
+      const v = Array.from(s.values).filter((x) => Number.isFinite(x) && x !== 0).sort((a, b) => a - b);
+      if (v.length) {
+        this.settings.min = v[Math.floor(v.length * 0.02)];
+        this.settings.max = v[Math.floor(v.length * 0.98)];
+        this.autoWindow = false;
+        this.updateWindowInputs();
+        this.save();
+        this.drawn = new WeakMap();
+        this.drawVisible();
+        return;
+      }
+    }
     const image = new ImageData(s.width, s.height);
-    const span = max - min || 1;
+    const span = this.settings.max - this.settings.min || 1;
     for (let i = 0; i < s.values.length; i++) {
-      const g = Math.max(0, Math.min(255, Math.round(((s.values[i] - min) / span) * 255)));
+      const g = Math.max(0, Math.min(255, Math.round(((s.values[i] - this.settings.min) / span) * 255)));
       image.data[4 * i] = image.data[4 * i + 1] = image.data[4 * i + 2] = g;
       image.data[4 * i + 3] = 255;
     }

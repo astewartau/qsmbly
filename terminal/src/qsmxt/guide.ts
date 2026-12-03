@@ -28,8 +28,6 @@ export interface GuideHost {
   showRun(): void;
   /** Opens the results view of a derivatives folder (`…/derivatives/qsmxt`). */
   viewResults(deriv: string): void;
-  /** Every run's χ map of a derivatives folder in a grid (qcgrid.ts). */
-  grid?(deriv: string): void;
   /** Opens the BIDS builder on these NIfTI images, to write the dataset at `target`. */
   buildBids(files: string[], target: string): void;
   /**
@@ -230,7 +228,6 @@ export class Guide {
     if (f.kind === "results") {
       const actions: CardAction[] = [
         { label: "View results", run: () => h.viewResults(f.path), primary: true },
-        ...(h.grid ? [{ label: "Grid", run: () => h.grid?.(f.path) }] : []),
         { label: "Download results", run: () => h.download(f.path) },
       ];
       // How many of the dataset's runs have finished results here (each leaves a pipeline state).

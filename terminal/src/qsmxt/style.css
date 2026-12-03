@@ -596,3 +596,8 @@ dialog.choose .choose-list button { text-align: left; font: 12px var(--mono); }
 .pipelines-summary p.muted { color: var(--muted); }
 .pipelines-unavailable { color: #f5c46b !important; }
 .pipelines-changes { margin: 0 0 8px; padding-left: 16px; color: var(--muted); font: 11.5px var(--mono); }
+.run-images { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.run-images[hidden], .run-grid[hidden] { display: none; }
+.run-grid { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.run-back { border-color: #6b56a8; color: #e5d8ff; }
+.qc-output { height: 22px; padding: 0 4px; border: 1px solid var(--line); border-radius: 5px; background: var(--raised); color: var(--text); font: inherit; font-size: 12px; }

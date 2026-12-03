@@ -14,6 +14,7 @@ import { CompareView } from "./compare.ts";
 import { popupMenu, runLabel, RunSelector } from "./runhead.ts";
 import { methodsPanel, pipelinePanel, seconds } from "./runtabs.ts";
 import { ViewerLook } from "./viewerlook.ts";
+import { QcGrid } from "./qcgrid.ts";
 import { CustomMaskButton, type CustomMaskHost } from "./custommasks.ts";
 import { customMasks } from "./datamodel.ts";
 
@@ -104,8 +105,6 @@ export interface RunViewHost {
   note?(text: string): void;
   /** Runs `runs` of these results again, with the same settings, a process per run. */
   rerun?(state: RunState, runs: string[]): void;
-  /** The runs' χ maps in a grid (qcgrid.ts). */
-  grid?(state: RunState): void;
   /** What the custom masks' list needs (custommasks.ts). */
   masks?: CustomMaskHost;
 }
@@ -218,8 +217,15 @@ export class RunView implements View {
   private readonly head = el("div", "run-head");
   private readonly errors = el("div", "run-errors");
   private readonly tabs = el("div", "run-tabs");
-  private readonly panels: Record<Tab, HTMLElement> = { images: el("div", "run-body"), pipeline: el("div", "run-tab-panel"), methods: el("div", "run-tab-panel") };
+  private readonly panels: Record<Tab, HTMLElement> = { images: el("div", "run-images"), pipeline: el("div", "run-tab-panel"), methods: el("div", "run-tab-panel") };
   private tab: Tab = "images";
+  /** The Grid tab shows every run (`grid`) or one run's images and steps (`detail`). */
+  private mode: "grid" | "detail" = "detail";
+  private readonly gridBox = el("div", "run-grid");
+  private readonly body = el("div", "run-body");
+  private grid: QcGrid | undefined;
+  /** What the grid was made from (runs, outputs, finished): it is made again when that changes. */
+  private gridSig = "";
   /** The steps as a timeline, each with the outputs it made under it. */
   private readonly timeline = el("ol", "run-timeline");
   private readonly followBox = el("input");
@@ -276,17 +282,19 @@ export class RunView implements View {
     }
     // [ and ]: the previous and next run, while this view is in front and the keys are not typing.
     this.onKey = (event: KeyboardEvent) => {
-      if (event.key !== "[" && event.key !== "]") return;
+      const back = (event.key === "Escape" || event.key === "Backspace" || event.key === "g") && this.mode === "detail" && this.tab === "images";
+      if (event.key !== "[" && event.key !== "]" && !back) return;
       const active = document.activeElement;
       const here = active === document.body || active === null || this.element.contains(active);
       if (!here || !this.element.isConnected || !this.element.offsetParent) return;
-      if ((event.target as HTMLElement).closest?.("input, select, textarea, .xterm")) return;
+      if ((event.target as HTMLElement).closest?.("input, select, textarea, .xterm, dialog")) return;
       event.preventDefault();
+      if (back) return this.showGrid();
       this.selector.step(event.key === "]" ? 1 : -1);
     };
     document.addEventListener("keydown", this.onKey);
     this.buildImages();
-    for (const [tab, label] of [["images", "Images"], ["pipeline", "Pipeline"], ["methods", "Methods"]] as const) {
+    for (const [tab, label] of [["images", "Grid"], ["pipeline", "Pipeline"], ["methods", "Methods"]] as const) {
       const b = el("button", "run-tab", label);
       b.type = "button";
       b.role = "tab";
@@ -340,7 +348,37 @@ export class RunView implements View {
     this.caption.append(this.captionText, this.maskControl.element);
     this.stage.append(this.viewer.element);
     main.append(this.caption, this.stage);
-    this.panels.images.append(main, side);
+    this.body.append(main, side);
+    this.panels.images.append(this.gridBox, this.body);
+    this.gridBox.hidden = true;
+  }
+
+  /** Every run's tile (qcgrid.ts); a click opens that run here. */
+  private showGrid(): void {
+    const sig = `${this.state.runs.join()}|${this.state.outputs.length}|${!!this.state.finished}`;
+    if (!this.grid || sig !== this.gridSig) {
+      this.grid?.dispose();
+      this.grid = new QcGrid({ vfs: this.host.vfs, open: (run) => this.openDetail(run) }, this.state);
+      this.gridSig = sig;
+      this.gridBox.replaceChildren(this.grid.element);
+    }
+    this.mode = "grid";
+    this.leaveCompare();
+    this.gridBox.hidden = false;
+    this.body.hidden = true;
+    if (this.tab !== "images") this.showTab("images");
+    this.renderHead();
+  }
+
+  /** One run's images and steps, from the grid (or a link to that run). */
+  openDetail(run?: string): void {
+    this.mode = "detail";
+    this.gridBox.hidden = true;
+    this.body.hidden = false;
+    if (this.tab !== "images") this.showTab("images");
+    if (run && run !== this.selected) this.select(run);
+    this.renderHead();
+    this.shown();
   }
 
   private showTab(tab: Tab): void {
@@ -353,7 +391,10 @@ export class RunView implements View {
     for (const [name, panel] of Object.entries(this.panels)) panel.hidden = name !== tab;
     if (tab === "pipeline") this.panels.pipeline.replaceChildren(pipelinePanel(this.host.vfs, this.state, this.selected));
     if (tab === "methods") this.panels.methods.replaceChildren(methodsPanel(this.host.vfs, this.state, (t) => this.host.note?.(t)));
-    if (tab === "images") this.shown();
+    if (tab === "images") {
+      if (this.mode === "grid") return;
+      else this.shown();
+    }
   }
 
   /** The header: the dataset, the run selector, how it went, Download. */
@@ -362,6 +403,14 @@ export class RunView implements View {
     const name = el("span", "run-head-name", (s.bidsDir || s.outputDir).replace(/^\/data\//, ""));
     name.title = s.outputDir;
     const parts: HTMLElement[] = [name, this.selector.element];
+    // Back to every run's tile, from one run's images (Esc, Backspace or g too).
+    if (this.mode === "detail" && (s.finished || s.saved)) {
+      const back = el("button", "run-head-button run-back", "← All runs");
+      back.type = "button";
+      back.title = "Every run's tile (Esc)";
+      back.addEventListener("click", () => this.showGrid());
+      parts.unshift(back);
+    }
     if (s.variant) parts.splice(1, 0, el("span", "run-badge", s.variant));
     const statuses = s.runs.map((r) => runStatus(s, r));
     const failed = statuses.filter((x) => x === "failed").length;
@@ -388,13 +437,7 @@ export class RunView implements View {
       this.maskButton.render();
       parts.push(this.maskButton.element);
     }
-    if (s.runs.length > 1 && s.finished && this.host.grid) {
-      const grid = el("button", "run-head-button", "Grid");
-      grid.type = "button";
-      grid.title = "Every run's χ map in a grid, for checking them at a glance";
-      grid.addEventListener("click", () => this.host.grid?.(s));
-      parts.push(grid);
-    }
+
     if (s.outputDir && s.finished) {
       const download = el("button", "run-head-button", "Download ▾");
       download.type = "button";
@@ -451,9 +494,9 @@ export class RunView implements View {
     this.renderSteps();
   }
 
-  /** Shows run `run` (from outside: the Datasets tab). */
+  /** Shows run `run`'s images and steps (from outside: the Datasets tab, a link to a run). */
   selectRun(run: string): void {
-    if (this.state.runs.includes(run)) this.select(run);
+    if (this.state.runs.includes(run)) this.openDetail(run);
   }
 
   /** The output of run `run` like `o` (the same step, name, echo and units). */
@@ -480,6 +523,7 @@ export class RunView implements View {
   dispose(): void {
     document.removeEventListener("keydown", this.onKey);
     this.probe?.dispose();
+    this.grid?.dispose();
     this.compare?.dispose();
     this.viewer.dispose?.();
   }
@@ -851,5 +895,7 @@ export class RunView implements View {
     }
     if (!s.saved && s.finished?.ok) this.captionText.textContent = `Finished: ${this.captionText.textContent}`;
     if (this.tab !== "images") this.showTab(this.tab);
+    // Results of several runs open on their tiles; one run (or a run that just ran) on its images.
+    if (s.saved && s.runs.length > 1) this.showGrid();
   }
 }
