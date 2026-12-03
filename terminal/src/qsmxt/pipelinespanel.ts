@@ -249,7 +249,7 @@ export class PipelinesPanel {
         if (await ask(`Delete “${item.name}” from your pipelines? Results made with it are kept.`, { confirm: "Delete", danger: true })) {
           await pipelines(["rm", item.arg], `Deleted “${item.name}”.`);
         }
-      })()]);
+      })(), { danger: true }]);
     }
     void bids;
     return items;
