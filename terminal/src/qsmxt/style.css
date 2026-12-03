@@ -601,3 +601,32 @@ dialog.choose .choose-list button { text-align: left; font: 12px var(--mono); }
 .run-grid { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .run-back { border-color: #6b56a8; color: #e5d8ff; }
 .qc-output { height: 22px; padding: 0 4px; border: 1px solid var(--line); border-radius: 5px; background: var(--raised); color: var(--text); font: inherit; font-size: 12px; }
+
+/* The Pipeline tab: the graph left, the steps right (stacked when narrow). */
+.run-pipeline { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px 24px; align-items: start; }
+.run-pipeline-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.step-strips { display: flex; flex-direction: column; gap: 4px; }
+.step-strip { display: grid; grid-template-columns: minmax(90px, 34%) 1fr auto; align-items: center; gap: 8px; font-size: 12px; }
+.step-strip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step-strip-track { position: relative; height: 14px; border-radius: 4px; background: var(--raised); }
+.step-strip-range { position: absolute; top: 5px; height: 4px; border-radius: 2px; background: #6b56a8; }
+.step-strip-median { position: absolute; top: 2px; width: 2px; height: 10px; margin-left: -1px; background: #e5d8ff; }
+.step-strip-dot { position: absolute; top: 4px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: #9d6bff; opacity: 0.8; cursor: default; }
+.step-strip-dot:hover { background: #fff; opacity: 1; }
+.step-strip-time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 11.5px; white-space: nowrap; }
+.run-pipeline-runs { margin-top: 8px; display: flex; flex-direction: column; gap: 2px; }
+.run-pipeline-run { display: grid; grid-template-columns: minmax(100px, 34%) 1fr auto auto; align-items: center; gap: 8px; padding: 4px 6px; border: 0; border-radius: 5px; background: none; color: var(--text); font: 12px var(--mono); text-align: left; cursor: pointer; }
+.run-pipeline-run:hover { background: rgb(255 255 255 / 0.05); }
+.run-pipeline-run-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-pipeline-run-track { height: 6px; border-radius: 3px; background: var(--raised); }
+.run-pipeline-run-track .bar { display: block; height: 100%; border-radius: 3px; background: #9d6bff; }
+.run-pipeline-run-time, .run-pipeline-run-mem { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.resource-chart { width: 100%; height: auto; display: block; }
+.resource-chart .band { fill: rgb(157 107 255 / 0.05); }
+.resource-chart .band.odd { fill: rgb(157 107 255 / 0.11); }
+.resource-chart .band-label { fill: #8a92a0; font-size: 10px; }
+.resource-chart .mem { fill: none; stroke: #9d6bff; stroke-width: 1.6; }
+.resource-chart .cpu { fill: none; stroke: #5fd38d; stroke-width: 1.2; }
+.resource-chart .peak { fill: #ff8f8f; }
+.resource-chart .peak-label { fill: #ffb3b3; font-size: 10.5px; }
+.resource-chart .axis { fill: #7c8390; font-size: 10px; }

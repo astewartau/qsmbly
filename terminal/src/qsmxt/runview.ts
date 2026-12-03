@@ -12,7 +12,7 @@ import { Probe } from "./probe.ts";
 import { gb } from "./split.ts";
 import { CompareView } from "./compare.ts";
 import { popupMenu, runLabel, RunSelector } from "./runhead.ts";
-import { methodsPanel, pipelinePanel, seconds } from "./runtabs.ts";
+import { methodsPanel, pipelineOverview, pipelinePanel, seconds } from "./runtabs.ts";
 import { ViewerLook } from "./viewerlook.ts";
 import { QcGrid } from "./qcgrid.ts";
 import { CustomMaskButton, type CustomMaskHost } from "./custommasks.ts";
@@ -226,6 +226,8 @@ export class RunView implements View {
   private grid: QcGrid | undefined;
   /** What the grid was made from (runs, outputs, finished): it is made again when that changes. */
   private gridSig = "";
+  /** The run the Pipeline tab shows (several runs), else every run. */
+  private pipelineRun: string | undefined;
   /** The steps as a timeline, each with the outputs it made under it. */
   private readonly timeline = el("ol", "run-timeline");
   private readonly followBox = el("input");
@@ -370,6 +372,35 @@ export class RunView implements View {
     this.renderHead();
   }
 
+  /**
+   * The Pipeline tab: every run's steps (several runs), or one run's (`pipelineRun`, or the only
+   * one), with ← All runs back.
+   */
+  private renderPipeline(): void {
+    const several = this.state.runs.length > 1;
+    if (several && !this.pipelineRun) {
+      this.panels.pipeline.replaceChildren(pipelineOverview(this.host.vfs, this.state, (run) => {
+        this.pipelineRun = run;
+        this.renderPipeline();
+      }));
+      return;
+    }
+    const run = this.pipelineRun ?? this.selected;
+    const children: HTMLElement[] = [];
+    if (several) {
+      const back = el("button", "run-head-button run-back", "← All runs");
+      back.type = "button";
+      back.addEventListener("click", () => {
+        this.pipelineRun = undefined;
+        this.renderPipeline();
+      });
+      children.push(el("div", "run-pipeline-bar"));
+      children[0].append(back, el("strong", "", runLabel(run ?? "")));
+    }
+    children.push(pipelinePanel(this.host.vfs, this.state, run));
+    this.panels.pipeline.replaceChildren(...children);
+  }
+
   /** One run's images and steps, from the grid (or a link to that run). */
   openDetail(run?: string): void {
     this.mode = "detail";
@@ -389,7 +420,7 @@ export class RunView implements View {
       b.setAttribute("aria-selected", String(on));
     }
     for (const [name, panel] of Object.entries(this.panels)) panel.hidden = name !== tab;
-    if (tab === "pipeline") this.panels.pipeline.replaceChildren(pipelinePanel(this.host.vfs, this.state, this.selected));
+    if (tab === "pipeline") this.renderPipeline();
     if (tab === "methods") this.panels.methods.replaceChildren(methodsPanel(this.host.vfs, this.state, (t) => this.host.note?.(t)));
     if (tab === "images") {
       if (this.mode === "grid") return;

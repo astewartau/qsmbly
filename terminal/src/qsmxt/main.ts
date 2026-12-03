@@ -30,6 +30,7 @@ import { downloadZip as zipDownload, type ZipItem } from "./download.ts";
 import { LIBRARY, saveTuiAsPipeline, type PipelinesHost } from "./pipelines.ts";
 import { stopAndClose } from "./jobs.ts";
 import { PipelinesPanel } from "./pipelinespanel.ts";
+import { sampleProcess } from "./resources.ts";
 import { QuietServer } from "./quietserver.ts";
 import { DatasetsView } from "./datasets.ts";
 import { TuiPreviewView, type TuiPreview } from "./tuipreview.ts";
@@ -1151,7 +1152,22 @@ function afterExit(process: WasiProcess, emitted: boolean): void {
 /** A qsmxt process on the page's file system. */
 function startProcess(args: string[], cwd: string, output: (fd: number, data: Uint8Array) => void, size: () => [number, number], event: (json: string) => void): WasiProcess {
   if (!module) throw new Error("QSMxT is still loading");
-  return new WasiProcess({ module, args: ["qsmxt", ...args], env: { ...environment(), PWD: cwd }, cwd, vfs, host: { ...host, event }, output, size });
+  // A run's memory over time, kept beside its outputs (resources.ts): its runs are those it
+  // names (--include, as a split run's workers do), else those it starts.
+  let runs: string[] = [];
+  const at = args.indexOf("--include");
+  if (args[0] === "run" && at >= 0) runs = args.slice(at + 1, args.findIndex((a, i) => i > at && a.startsWith("--")) >>> 0);
+  const followed = (json: string) => {
+    if (!runs.length && json.includes('"run_started"')) {
+      try {
+        runs = (JSON.parse(json) as { runs?: string[] }).runs ?? [];
+      } catch {}
+    }
+    event(json);
+  };
+  const process = new WasiProcess({ module, args: ["qsmxt", ...args], env: { ...environment(), PWD: cwd }, cwd, vfs, host: { ...host, event: followed }, output, size });
+  if (args[0] === "run" && !args.includes("--dry-run")) sampleProcess(vfs, () => process.memoryBytes, process.exited, () => runView?.state, () => runs);
+  return process;
 }
 
 // Job tabs and extra shells (jobs.ts): the page's commands never take over the main terminal.

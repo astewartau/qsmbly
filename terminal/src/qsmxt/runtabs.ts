@@ -7,6 +7,7 @@ import DOMPurify from "dompurify";
 import { marked } from "marked";
 import type { RunState } from "./runview.ts";
 import type { Vfs } from "./vfs.ts";
+import { readResources, resourceChart } from "./resources.ts";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
@@ -52,15 +53,113 @@ export function graphOf(vfs: Vfs, state: RunState, run: string | undefined): str
   return own.find((p) => p.includes("desc-ran")) ?? own[0] ?? all.find((p) => p.endsWith(`${state.outputDir}/pipeline.svg`)) ?? all[0];
 }
 
-/** The Pipeline tab's content for `run`. */
+/** The pipeline graph QSMxT drew, in the page's colours (shadow DOM keeps its sheet to itself). */
+function graphBox(vfs: Vfs, state: RunState, run: string | undefined): HTMLElement | undefined {
+  const graph = graphOf(vfs, state, run);
+  if (!graph) return undefined;
+  const box = el("div", "run-pipeline-graph");
+  box.append(el("h3", "", graph.includes("desc-ran") ? "Pipeline, as it ran" : "Pipeline"));
+  const host = el("div", "run-graph");
+  const root = host.attachShadow({ mode: "open" });
+  try {
+    const svg = new TextDecoder().decode(vfs.readFile(graph));
+    const style = document.createElement("style");
+    style.textContent = GRAPH_THEME;
+    const body = document.createElement("div");
+    body.innerHTML = DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true }, ADD_TAGS: ["style"] });
+    root.append(body, style);
+  } catch {
+    root.append("The pipeline graph could not be read.");
+  }
+  box.append(host);
+  return box;
+}
+
+const label = (run: string) => run.replace(/_/g, " · ");
+
+/** The steps each run computed, with their times (in order). */
+function stepTimes(state: RunState, run: string): { label: string; seconds: number }[] {
+  return state.steps.filter((x) => x.run === run && !x.cached && x.seconds !== undefined && !x.failed).map((x) => ({ label: x.label, seconds: x.seconds! }));
+}
+
+/**
+ * The Pipeline tab over every run: each step's time across the runs (its range, median and each
+ * run as a dot), each run's total, the slowest, and each run's peak memory; then the runs, each
+ * opening its own detail (`openRun`).
+ */
+export function pipelineOverview(vfs: Vfs, state: RunState, openRun: (run: string) => void): HTMLElement {
+  const panel = el("div", "run-pipeline");
+  const stats = el("div", "run-pipeline-stats");
+  const runs = state.runs;
+  const times = new Map(runs.map((r) => [r, stepTimes(state, r)]));
+  const labels: string[] = [];
+  for (const r of runs) for (const t of times.get(r)!) if (!labels.includes(t.label)) labels.push(t.label);
+  if (labels.length) {
+    stats.append(el("h3", "", `Steps across ${runs.length} runs`));
+    const max = Math.max(...[...times.values()].flat().map((t) => t.seconds), 1);
+    const table = el("div", "step-strips");
+    for (const l of labels) {
+      const per = runs.map((r) => [r, times.get(r)!.find((t) => t.label === l)?.seconds] as const).filter(([, v]) => v !== undefined) as [string, number][];
+      const values = per.map(([, v]) => v).sort((a, b) => a - b);
+      const median = values[Math.floor(values.length / 2)];
+      const row = el("div", "step-strip");
+      row.append(el("span", "step-strip-label", l));
+      const track = el("span", "step-strip-track");
+      const range = el("span", "step-strip-range");
+      range.style.left = `${(100 * values[0]) / max}%`;
+      range.style.width = `${Math.max(0.5, (100 * (values[values.length - 1] - values[0])) / max)}%`;
+      const mid = el("span", "step-strip-median");
+      mid.style.left = `${(100 * median) / max}%`;
+      track.append(range, mid);
+      for (const [r, v] of per) {
+        const dot = el("span", "step-strip-dot");
+        dot.style.left = `${(100 * v) / max}%`;
+        dot.title = `${label(r)}: ${seconds(v)}`;
+        track.append(dot);
+      }
+      row.append(track, el("span", "step-strip-time", `${seconds(median)}${values.length > 1 ? ` (${seconds(values[0])}–${seconds(values[values.length - 1])})` : ""}`));
+      table.append(row);
+    }
+    stats.append(table);
+  } else {
+    stats.append(el("p", "muted", state.finished ? "No step times recorded." : "Steps appear here as the runs go."));
+  }
+  // Each run: its total, its peak memory; the slowest first.
+  const totals = runs.map((r) => [r, times.get(r)!.reduce((n, t) => n + t.seconds, 0)] as const).sort((a, b) => b[1] - a[1]);
+  const longest = Math.max(...totals.map(([, t]) => t), 1);
+  const list = el("div", "run-pipeline-runs");
+  list.append(el("h3", "", "Runs, slowest first"));
+  for (const [r, total] of totals) {
+    const row = el("button", "run-pipeline-run");
+    row.type = "button";
+    row.title = `${label(r)}: its steps, warnings and memory over time`;
+    const bar = el("span", "bar");
+    bar.style.width = `${Math.max(1, (100 * total) / longest)}%`;
+    const track = el("span", "run-pipeline-run-track");
+    track.append(bar);
+    const peak = state.peaks?.[r] ?? readResources(vfs, state.outputDir, r)?.samples.reduce((m, s) => Math.max(m, s.rss_bytes), 0);
+    row.append(el("span", "run-pipeline-run-name", label(r)), track, el("span", "run-pipeline-run-time", total ? seconds(total) : "–"),
+      el("span", "run-pipeline-run-mem", peak ? `${(peak / 1e9).toFixed(1)} GB` : ""));
+    row.addEventListener("click", () => openRun(r));
+    list.append(row);
+  }
+  const right = el("div", "run-pipeline-side");
+  right.append(stats, list);
+  const graph = graphBox(vfs, state, undefined);
+  panel.append(...(graph ? [graph] : []), right);
+  return panel;
+}
+
+/** The Pipeline tab for one run: its graph, its step bars, warnings and memory over time. */
 export function pipelinePanel(vfs: Vfs, state: RunState, run: string | undefined): HTMLElement {
   const panel = el("div", "run-pipeline");
+  const side = el("div", "run-pipeline-side");
   const one = state.runs.length > 1 ? run : undefined;
   const ran = state.steps.filter((x) => !x.cached && x.seconds !== undefined && !x.failed && (!one || x.run === one));
   if (ran.length) {
     const total = ran.reduce((n, x) => n + x.seconds!, 0);
     const cached = state.steps.filter((x) => x.cached && (!one || x.run === one)).length;
-    panel.append(el("h3", "", `Steps${one ? ` · ${one.replace(/_/g, " · ")}` : ""} · ${seconds(total)}${cached ? ` · ${cached} cached` : ""}`));
+    side.append(el("h3", "", `Steps${one ? ` · ${label(one)}` : ""} · ${seconds(total)}${cached ? ` · ${cached} cached` : ""}`));
     const table = el("table", "run-timings");
     const slowest = Math.max(...ran.map((x) => x.seconds!));
     for (const step of ran) {
@@ -72,34 +171,22 @@ export function pipelinePanel(vfs: Vfs, state: RunState, run: string | undefined
       bar.append(fill);
       row.insertCell().textContent = seconds(step.seconds!);
     }
-    panel.append(table);
+    side.append(table);
   } else {
-    panel.append(el("p", "muted", state.finished ? "No step times recorded." : "Steps appear here as the run goes."));
+    side.append(el("p", "muted", state.finished ? "No step times recorded." : "Steps appear here as the run goes."));
   }
   if (state.warnings.length) {
-    panel.append(el("h3", "", `Warnings · ${state.warnings.length}`));
+    side.append(el("h3", "", `Warnings · ${state.warnings.length}`));
     const list = el("ul", "run-warning-list");
     list.append(...state.warnings.map((w) => el("li", "", w)));
-    panel.append(list);
+    side.append(list);
   }
-  const graph = graphOf(vfs, state, run);
-  if (graph) {
-    panel.append(el("h3", "", graph.includes("desc-ran") ? "Pipeline, as it ran" : "Pipeline"));
-    const host = el("div", "run-graph");
-    const root = host.attachShadow({ mode: "open" });
-    try {
-      const svg = new TextDecoder().decode(vfs.readFile(graph));
-      const style = document.createElement("style");
-      style.textContent = GRAPH_THEME;
-      const body = document.createElement("div");
-      body.innerHTML = DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true }, ADD_TAGS: ["style"] });
-      // Its own sheet first, the page's colours over it.
-      root.append(body, style);
-    } catch {
-      root.append("The pipeline graph could not be read.");
-    }
-    panel.append(host);
-  }
+  side.append(el("h3", "", "Memory over time"));
+  const resources = run ? readResources(vfs, state.outputDir, run) : undefined;
+  if (resources?.samples.length) side.append(resourceChart(resources));
+  else side.append(el("p", "muted", "No resource data for this run."));
+  const graph = graphBox(vfs, state, run);
+  panel.append(...(graph ? [graph] : []), side);
   return panel;
 }
 
