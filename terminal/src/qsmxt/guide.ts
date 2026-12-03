@@ -258,6 +258,7 @@ export class Guide {
       return { path, kind: "QSMxT results", detail, tone: "ok", actions };
     }
     const kind = f.kind === "bids" ? "BIDS dataset" : f.kind === "dicom" ? "DICOM folder" : "Loose NIfTI";
+    const remove: CardAction[] = h.deleteData ? [{ label: "Delete…", run: () => h.deleteData?.(f.path), danger: true }] : [];
     if (f.status === "arriving") return { path, kind, detail: h.recogniser.busyWord, tone: "busy", actions: [] };
     if (f.status === "checking") return { path, kind, detail: f.kind === "bids" ? "Checking with qsmxt validate…" : "QSMxT is looking at it…", tone: "busy", actions: [] };
     if (f.kind === "bids") {
@@ -266,7 +267,7 @@ export class Guide {
         { label: this.tuiState?.bids_dir === f.path ? "Back to the TUI" : "Open in TUI", run: () => h.tui(f.path), primary: true },
         ...(f.status !== "failed" && h.runPipeline ? [{ label: "Run pipeline…", run: (anchor?: HTMLElement) => h.runPipeline?.(f.path, anchor) }] : []),
         { label: "Validation report", run: report, menuOnly: true },
-        ...(h.deleteData ? [{ label: "Delete…", run: () => h.deleteData?.(f.path), danger: true }] : []),
+        ...remove,
       ];
       if (f.status === "failed") {
         const problems = f.report?.problems.length ?? 0;
@@ -275,18 +276,18 @@ export class Guide {
       return { path, kind, detail: `${bidsSummary(f.report) ?? ""} · QSM-ready ✓`, tone: "ok", actions };
     }
     if (f.kind === "dicom") {
-      if (f.status === "failed") return { path, kind, detail: `⚠ ${f.error ?? "no DICOM series QSMxT can use"}`, tone: "warn", actions: [] };
+      if (f.status === "failed") return { path, kind, detail: `⚠ ${f.error ?? "no DICOM series QSMxT can use"}`, tone: "warn", actions: remove };
       const patients = Math.max(0, ...(f.report?.series.map((x) => x.subjects) ?? [0]));
       const series = f.report?.series.length ?? 0;
       const counts = `${patients > 1 ? ` · ${patients} patients` : ""}${series > 1 ? ` · ${series} series` : ""}`;
       return { path, kind, detail: `${f.files} files${counts} · ${dicomSummary(f.report) ?? "DICOM"}`, tone: "ok",
         actions: [{ label: "Create BIDS dataset…", run: () => h.createBids("dicom", [f.path], bidsTarget(h.vfs, f.path)), primary: true },
-          ...(h.deleteData ? [{ label: "Delete…", run: () => h.deleteData?.(f.path), danger: true }] : [])] };
+          ...remove] };
     }
-    if (f.status === "failed") return { path, kind, detail: `⚠ ${f.error ?? "no phase images"}`, tone: "warn", actions: [] };
+    if (f.status === "failed") return { path, kind, detail: `⚠ ${f.error ?? "no phase images"}`, tone: "warn", actions: remove };
     return { path, kind, detail: niftiCounts(f.report).text, tone: "info",
       actions: [{ label: subjectCount(h.vfs, f.path) ? `Create BIDS dataset from all ${subjectCount(h.vfs, f.path)} subfolders…` : "Create BIDS dataset…", run: () => h.createBids("nifti", [f.path], niftiTarget(h.vfs, f.path)), primary: true },
-        ...(h.deleteData ? [{ label: "Delete…", run: () => h.deleteData?.(f.path), danger: true }] : [])] };
+        ...remove] };
   }
 
   /** The BIDS datasets ready for QSM. */
