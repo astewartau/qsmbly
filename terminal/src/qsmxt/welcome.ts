@@ -1,7 +1,7 @@
 /**
  * The Welcome tab: a compact hero, the ways to start ("Get started"), what is in the workspace
  * with what can be done with each item ("Your data", kept up to date as files arrive), and a
- * footer of tips and links. It is a dock panel (not kept in the saved layout) opened first on each
+ * footer of links. It is a dock panel (not kept in the saved layout) opened first on each
  * load unless the visitor turned that off; the Layout menu's "Show welcome" brings it back.
  */
 import type { DataCard } from "./guide.ts";
@@ -56,10 +56,7 @@ const ICONS: Record<string, string> = {
   dicom: '<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="11" r="3.5"/><path d="M8 18h8"/>',
   nifti: '<path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9z"/><path d="M13 3v6h6M9 14h6M9 17h4"/>',
   results: '<path d="M4 19V5M4 19h16"/><path d="M8 15l3-4 3 2 4-6"/>',
-  click: '<path d="M9 3v4M3 9h4M5 5l2.5 2.5"/><path d="M11 11l9 3.5-3.8 1.7L14.5 20z"/>',
-  split: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>',
-  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
-  layout: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M9 13h12"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
 };
 
 function icon(name: string, className = "welcome-icon"): HTMLSpanElement {
@@ -159,18 +156,6 @@ export class Welcome {
     const columns = el("div", "welcome-columns");
     columns.append(start, data);
 
-    const tips = el("ul", "welcome-tips");
-    for (const [name, text] of [
-      ["click", "Right-click a file or folder for what QSMxT can do with it"],
-      ["split", "Drag a tab to split the panels"],
-      ["eye", "Click to preview a file, double-click to keep it open"],
-      ["layout", "The Layout menu resets the layout and shows this tab"],
-    ]) {
-      const li = el("li");
-      li.append(icon(name, "welcome-tip-icon"), document.createTextNode(text));
-      tips.append(li);
-    }
-
     const foot = el("div", "welcome-foot");
     const links = el("p", "welcome-links");
     links.append(link("QSMxT documentation", "https://qsmxt.github.io/QSMxT/"), document.createTextNode(" · "),
@@ -190,7 +175,7 @@ export class Welcome {
     skip.append(box, document.createTextNode(" Don't show on start"));
     foot.append(links, skip);
 
-    inner.append(hero, columns, tips, foot);
+    inner.append(hero, columns, foot);
     this.element.append(inner);
     this.refresh();
   }
@@ -235,13 +220,32 @@ export class Welcome {
       const title = el("div", "welcome-card-title");
       title.append(el("strong", "", c.path), el("span", "welcome-card-kind", c.kind));
       head.append(icon(KIND_ICON[c.kind] ?? "nifti", "welcome-card-icon"), title);
-      card.append(head, el("p", "welcome-card-detail", c.detail));
-      if (c.actions.length) {
+      const remove = c.actions.find((a) => a.danger);
+      if (remove) {
+        const trash = el("button", "welcome-card-trash");
+        trash.type = "button";
+        trash.title = `Delete ${c.path}`;
+        trash.setAttribute("aria-label", trash.title);
+        trash.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.trash}</svg>`;
+        trash.addEventListener("click", () => remove.run(trash));
+        head.append(trash);
+      }
+      const detail = el("p", "welcome-card-detail", c.detail);
+      if (c.details) {
+        // "⚠ 2 problems · Details": the whole line opens the full report.
+        const more = el("button", "welcome-card-details", c.detail);
+        more.type = "button";
+        more.addEventListener("click", () => c.details?.());
+        detail.replaceChildren(more);
+      }
+      card.append(head, detail);
+      const shown = c.actions.filter((a) => !a.menuOnly && !a.danger);
+      if (shown.length) {
         const actions = el("div", "welcome-card-actions");
-        for (const a of c.actions) {
+        for (const a of shown) {
           const b = el("button", a.primary ? "primary" : "", a.label);
           b.type = "button";
-          b.addEventListener("click", a.run);
+          b.addEventListener("click", () => a.run(b));
           actions.append(b);
         }
         card.append(actions);

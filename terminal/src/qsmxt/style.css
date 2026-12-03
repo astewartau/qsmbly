@@ -346,7 +346,7 @@ dialog.choose .choose-list button { text-align: left; font: 12px var(--mono); }
 .welcome-tile-text > span { color: var(--muted); font-size: 12.5px; line-height: 1.35; }
 .welcome-icon { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; background: #262139; color: #cdb4ff; }
 .welcome-tile.primary .welcome-icon { background: #9d6bff; color: #fff; }
-.welcome-icon svg, .welcome-card-icon svg, .welcome-tip-icon svg, .welcome-empty svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.welcome-icon svg, .welcome-card-icon svg, .welcome-empty svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .welcome .welcome-folder { align-self: flex-start; margin-top: 2px; padding: 0; border: 0; background: none; color: #b79cff; font-size: 12.5px; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: #b79cff66; cursor: pointer; }
 .welcome .welcome-folder:hover { color: #d7c6ff; }
 .welcome-tile-links { display: inline-flex; gap: 12px; }
@@ -360,6 +360,12 @@ dialog.choose .choose-list button { text-align: left; font: 12px var(--mono); }
 .welcome-card-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .welcome-card-icon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; background: var(--raised); color: var(--muted); }
 .welcome-card.ok .welcome-card-icon { color: #8fe0b0; }
+.welcome-card-trash { flex: none; display: grid; place-items: center; margin-left: auto; align-self: flex-start; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); opacity: 0.35; }
+.welcome-card:hover .welcome-card-trash, .welcome-card-trash:focus-visible { opacity: 1; }
+.welcome-card-trash:hover { color: #ff7b7b; background: rgb(255 123 123 / 0.12); }
+.welcome-card-trash svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.welcome-card-details { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.welcome-card-details:hover { text-decoration-style: solid; }
 .welcome-card-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
 .welcome-card-title strong { font: 600 13px var(--mono); overflow-wrap: anywhere; }
 .welcome-card-kind { color: var(--muted); font-size: 12px; }
@@ -381,10 +387,6 @@ dialog.choose .choose-list button { text-align: left; font: 12px var(--mono); }
 .welcome-empty p { margin: 0; }
 .welcome-empty svg { flex: none; margin-top: 2px; }
 
-.welcome-tips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 14px 0 0; border-top: 1px solid var(--line); list-style: none; }
-.welcome-tips li { display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px 5px 8px; border-radius: 999px; background: var(--panel); color: var(--muted); font-size: 12px; }
-.welcome-tip-icon { display: grid; color: #b79cff; }
-.welcome-tip-icon svg { width: 15px; height: 15px; }
 .welcome-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; color: var(--muted); font-size: 12px; }
 .welcome-links { margin: 0; line-height: 1.5; }
 .welcome-links a { color: #b79cff; }

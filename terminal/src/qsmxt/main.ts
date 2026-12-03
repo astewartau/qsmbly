@@ -27,7 +27,7 @@ import { RunView, type RunEvent, type RunState, type RunViewHost } from "./runvi
 import { LinkedFolders, linkingSupported } from "./linked.ts";
 import type { CustomMaskHost } from "./custommasks.ts";
 import { downloadZip as zipDownload, type ZipItem } from "./download.ts";
-import { LIBRARY, saveTuiAsPipeline, type PipelinesHost } from "./pipelines.ts";
+import { LIBRARY, runMenu, saveTuiAsPipeline, type PipelinesHost } from "./pipelines.ts";
 import { stopAndClose } from "./jobs.ts";
 import { PipelinesPanel } from "./pipelinespanel.ts";
 import { sampleProcess } from "./resources.ts";
@@ -437,6 +437,11 @@ const explorer = new Explorer($("#tree"), workspace, {
   badge: (entry) => guide.badge(entry),
   menu: (entry) => guide.menu(entry),
   menuMany: (entries) => guide.menuMany(entries),
+  // A recognised dataset, results or image folder: deleteData, which says what goes and its size.
+  remove: (entry) => {
+    const abs = workspace.abs(entry.path);
+    return recogniser.found.has(abs) || linked.list().some((f) => abs === `/data/${f.name}`) ? () => void deleteData(abs) : undefined;
+  },
 });
 
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1441,7 +1446,71 @@ const guide = new Guide({
   createBids: (from, inputs, target) => createBids(from, inputs, target),
   viewResults: (deriv) => viewResults(deriv),
   tui,
+  runPipeline: (bids, anchor) => {
+    const found = recogniser.found.get(bids);
+    runMenu(pipelinesHost, anchor ?? $("#tree"), bids, [], found?.kind === "bids" ? found.report : undefined);
+  },
+  deleteData: (path) => void deleteData(path),
 }, $("#banner"));
+
+/** The bytes under `path` (from the files' sizes; nothing is read). */
+function bytesUnder(path: string): number {
+  let bytes = 0;
+  try {
+    for (const [, node] of vfs.walk(path)) bytes += node.size;
+  } catch {}
+  return bytes;
+}
+
+/**
+ * Delete… on a dataset, a results folder or a DICOM or NIfTI folder: asks first, with what goes
+ * and its size. Deleting a dataset takes its results too. A folder linked from this computer is
+ * only removed from QSMxT (unlinked): its files there stay. Refused while a command or the TUI
+ * uses it.
+ */
+async function deleteData(path: string): Promise<void> {
+  const inside = (p: string | undefined) => !!p && (p === path || p.startsWith(`${path}/`) || path.startsWith(`${p}/`));
+  const busyWith = [
+    ...(shell.tuiRunning && inside(tuiState?.bids_dir) ? ["the TUI"] : []),
+    ...((shell.busy && !shell.tuiRunning && shell.current.includes(path)) ? ["the terminal's command"] : []),
+    ...jobs.holders.filter((h) => h.includes(path.split("/").pop()!)).map((h) => `"${h}"`),
+  ];
+  const name = path.replace(/^\/data\/?/, "");
+  if (busyWith.length) return toast(`${name} is in use by ${busyWith.join(", ")}: stop or close it first, then delete.`, "info");
+  const found = recogniser.found.get(path);
+  const linkedName = linked.list().find((f) => path === `/data/${f.name}`)?.name;
+  const inLinked = linked.list().find((f) => path.startsWith(`/data/${f.name}/`))?.name;
+  const size = formatSize(bytesUnder(path));
+  let what = `${name} (${size})`;
+  if (found?.kind === "bids") {
+    const subjects = found.report?.subjects?.length ?? new Set(found.report?.runs.map((r) => r.key.match(/sub-([^_]+)/)?.[1])).size;
+    const results = [...recogniser.found.values()].filter((f) => f.kind === "results" && f.path.startsWith(`${path}/`));
+    const resultsSize = results.reduce((sum, r) => sum + bytesUnder(r.path), 0);
+    what = `${name} (${subjects ? `${subjects} subject${subjects === 1 ? "" : "s"}, ` : ""}${size})`;
+    if (resultsSize) what += `, including its QSMxT results (${formatSize(resultsSize)})`;
+  } else if (found?.kind === "results") {
+    what = `the QSMxT results in ${name} (${size})`;
+  }
+  const message = linkedName
+    ? `Remove ${what} from QSMxT? The folder on this computer is not touched; link it again to work in it.`
+    : `Delete ${what}? This removes it from this browser's storage.${inLinked ? ` The files in ${inLinked} on this computer stay.` : ""}`;
+  if (!await ask(message, { confirm: linkedName ? "Remove from QSMxT" : "Delete", danger: true })) return;
+  if (linkedName) await linked.unlink(linkedName);
+  for (const id of dock.ids()) {
+    const rest = id.replace(/^(results|run|grid):/, "");
+    if (rest === path || rest.startsWith(`${path}/`) || (id === MASK_PANEL && inside(tuiState?.bids_dir))) dock.close(id);
+  }
+  try {
+    vfs.remove(path);
+  } catch (error) {
+    return toast(`Could not delete ${name}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  await explorer.refresh();
+  recogniser.scan();
+  datasetsSoon();
+  void showStoreUse();
+  toast(linkedName ? `Removed ${name} from QSMxT.` : `Deleted ${name}.`, "info");
+}
 
 // The sidebar's tabs: Files (the explorer) and Datasets (datasets.ts), kept for the session.
 /** What the saved pipelines' section and Run pipeline… need (pipelines.ts). */

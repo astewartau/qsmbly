@@ -55,7 +55,8 @@ function place(pop: HTMLElement, anchor: HTMLElement, alignRight = false): void 
  * One entry of a menu: an action (`[label, run]`, with an optional title, and `disabled`), or a
  * section's header (`[label, null]`).
  */
-export type MenuEntry = [string, (() => void) | null, { title?: string; disabled?: boolean }?];
+/** `danger`: removes something (red, after a separator). */
+export type MenuEntry = [string, (() => void) | null, { title?: string; disabled?: boolean; danger?: boolean }?];
 
 /** A small menu of actions under `anchor`: actions that start something in the accent colour, no repeats. */
 export function popupMenu(anchor: HTMLElement, items: MenuEntry[]): void {
@@ -68,7 +69,8 @@ export function popupMenu(anchor: HTMLElement, items: MenuEntry[]): void {
       menu.append(el("div", "menu-header", label));
       continue;
     }
-    const item = el("button", startsSomething(label) ? "starts" : "", label);
+    if (opts?.danger && !menu.querySelector("button.danger")) menu.append(el("hr"));
+    const item = el("button", opts?.danger ? "danger" : startsSomething(label) ? "starts" : "", label);
     item.type = "button";
     item.role = "menuitem";
     if (opts?.title) item.title = opts.title;

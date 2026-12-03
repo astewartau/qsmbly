@@ -156,24 +156,23 @@ export class DatasetsView {
     more.type = "button";
     more.title = "Actions";
     more.setAttribute("aria-label", `Actions on ${name.textContent}`);
-    more.addEventListener("click", () => popupMenu(more, this.actions(f, card, results)));
+    more.addEventListener("click", () => popupMenu(more, this.actions(f, card, more, results)));
     head.append(twisty, name, kind, more);
+    head.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      popupMenu(more, this.actions(f, card, more, results));
+    });
     const status = el("div", `datasets-status ${card.tone}`, card.detail);
     entry.append(head, status);
     if (opened && f.kind === "bids" && f.report) entry.append(this.subjects(f.path, f.report, results));
     return entry;
   }
 
-  /** A dataset's actions: its card's, then the TUI, validating, its results. */
-  private actions(f: Found, card: DataCard, results?: Found): MenuEntry[] {
-    const items: [string, () => void][] = card.actions.map((a) => [a.label, a.run]);
-    if (f.kind === "bids") {
-      const more = this.list.querySelector<HTMLElement>(`.datasets-more[aria-label="Actions on ${CSS.escape(f.path.replace(/^\/data\/?/, "") || "/data")}"]`);
-      items.unshift(["Run pipeline…", () => this.runWith(more ?? this.list, f.path, [])]);
-      if (!items.some(([l]) => /TUI/.test(l))) items.push(["Open in TUI", () => this.host.tui(f.path)]);
-      if (!items.some(([l]) => l === "Validate")) items.push(["Validate", () => this.host.command(`qsmxt validate ${quoteArg(f.path)}`)]);
-      if (results && !items.some(([l]) => /View results/.test(l))) items.push(["View results", () => this.host.viewResults(results.path)]);
-    }
+  /** A dataset's actions: its card's (Run pipeline… at the ⋯ button), its results, then Delete…. */
+  private actions(f: Found, card: DataCard, anchor: HTMLElement, results?: Found): MenuEntry[] {
+    const items: MenuEntry[] = card.actions.filter((a) => !a.danger).map((a) => [a.label, () => a.run(anchor)]);
+    if (f.kind === "bids" && results) items.push(["View results", () => this.host.viewResults(results.path)]);
+    for (const a of card.actions.filter((x) => x.danger)) items.push([a.label, () => a.run(anchor), { danger: true }]);
     return items;
   }
 

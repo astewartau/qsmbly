@@ -35,6 +35,10 @@ export interface GuideHost {
    * folders) and `target` as the output, scanned and ready to check and convert.
    */
   createBids(from: "nifti" | "dicom", inputs: string[], target: string): void;
+  /** Run pipeline…: the pipelines menu for `bids`, at `anchor` (pipelines.ts). */
+  runPipeline?(bids: string, anchor?: HTMLElement): void;
+  /** Deletes a recognised dataset or results folder, asking first (main.ts). */
+  deleteData?(path: string): void;
 }
 
 /** A word that the line shell reads back as itself. */
@@ -71,8 +75,13 @@ export function runKey(path: string): string {
 
 export interface CardAction {
   label: string;
-  run: () => void;
+  /** `anchor`: the button or menu item it was chosen from (a menu opens there). */
+  run: (anchor?: HTMLElement) => void;
   primary?: boolean;
+  /** Only in the card's ⋯ menu, not as a button. */
+  menuOnly?: boolean;
+  /** Removes something (red, last, after a separator; the card's trash icon). */
+  danger?: boolean;
 }
 
 /** A recognised item as the Welcome tab shows it. */
@@ -82,6 +91,8 @@ export interface DataCard {
   detail: string;
   tone: "ok" | "warn" | "busy" | "info";
   actions: CardAction[];
+  /** The status line, clickable (problems: the full report). */
+  details?: () => void;
 }
 
 /** How many subject subfolders a loose-NIfTI folder has (0: its images are its own). */
@@ -189,9 +200,9 @@ export class Guide {
       ];
     }
     return [
-      ["Validate", "", () => void h.command(`qsmxt validate ${quote(abs)}`)],
       ["Open in TUI", "", () => h.tui(abs)],
-      ["Run QSMxT defaults", "", () => void h.command(runQsm(abs, []))],
+      ...(h.runPipeline ? [["Run pipeline…", "", () => h.runPipeline?.(abs, document.querySelector<HTMLElement>(`#tree [data-path="${CSS.escape(entry.path)}"]`) ?? undefined)] as MenuItem] : []),
+      ["Validation report", "", () => void h.command(`qsmxt validate ${quote(abs)}`)],
       ["Generate config", "", () => void this.init(abs)],
     ];
   }
@@ -229,6 +240,7 @@ export class Guide {
       const actions: CardAction[] = [
         { label: "View results", run: () => h.viewResults(f.path), primary: true },
         { label: "Download results", run: () => h.download(f.path) },
+        ...(h.deleteData ? [{ label: "Delete…", run: () => h.deleteData?.(f.path), danger: true }] : []),
       ];
       // How many of the dataset's runs have finished results here (each leaves a pipeline state).
       // A run that stopped part-way leaves a state too, not "complete": it is not counted.
@@ -249,12 +261,17 @@ export class Guide {
     if (f.status === "arriving") return { path, kind, detail: h.recogniser.busyWord, tone: "busy", actions: [] };
     if (f.status === "checking") return { path, kind, detail: f.kind === "bids" ? "Checking with qsmxt validate…" : "QSMxT is looking at it…", tone: "busy", actions: [] };
     if (f.kind === "bids") {
+      const report = () => void h.command(`qsmxt validate ${quote(f.path)}`);
       const actions: CardAction[] = [
         { label: this.tuiState?.bids_dir === f.path ? "Back to the TUI" : "Open in TUI", run: () => h.tui(f.path), primary: true },
-        { label: "Validate", run: () => void h.command(`qsmxt validate ${quote(f.path)}`) },
+        ...(f.status !== "failed" && h.runPipeline ? [{ label: "Run pipeline…", run: (anchor?: HTMLElement) => h.runPipeline?.(f.path, anchor) }] : []),
+        { label: "Validation report", run: report, menuOnly: true },
+        ...(h.deleteData ? [{ label: "Delete…", run: () => h.deleteData?.(f.path), danger: true }] : []),
       ];
-      if (f.status === "failed") return { path, kind, detail: `⚠ ${f.error ?? "not ready for QSM"}`, tone: "warn", actions };
-      actions.splice(1, 0, { label: "Run QSMxT defaults", run: () => void h.command(runQsm(f.path, [])) });
+      if (f.status === "failed") {
+        const problems = f.report?.problems.length ?? 0;
+        return { path, kind, detail: `⚠ ${problems > 1 ? `${problems} problems` : f.error ?? "not ready for QSM"} · Details`, tone: "warn", actions, details: report };
+      }
       return { path, kind, detail: `${bidsSummary(f.report) ?? ""} · QSM-ready ✓`, tone: "ok", actions };
     }
     if (f.kind === "dicom") {
@@ -263,11 +280,13 @@ export class Guide {
       const series = f.report?.series.length ?? 0;
       const counts = `${patients > 1 ? ` · ${patients} patients` : ""}${series > 1 ? ` · ${series} series` : ""}`;
       return { path, kind, detail: `${f.files} files${counts} · ${dicomSummary(f.report) ?? "DICOM"}`, tone: "ok",
-        actions: [{ label: "Create BIDS dataset…", run: () => h.createBids("dicom", [f.path], bidsTarget(h.vfs, f.path)), primary: true }] };
+        actions: [{ label: "Create BIDS dataset…", run: () => h.createBids("dicom", [f.path], bidsTarget(h.vfs, f.path)), primary: true },
+          ...(h.deleteData ? [{ label: "Delete…", run: () => h.deleteData?.(f.path), danger: true }] : [])] };
     }
     if (f.status === "failed") return { path, kind, detail: `⚠ ${f.error ?? "no phase images"}`, tone: "warn", actions: [] };
     return { path, kind, detail: niftiCounts(f.report).text, tone: "info",
-      actions: [{ label: subjectCount(h.vfs, f.path) ? `Create BIDS dataset from all ${subjectCount(h.vfs, f.path)} subfolders…` : "Create BIDS dataset…", run: () => h.createBids("nifti", [f.path], niftiTarget(h.vfs, f.path)), primary: true }] };
+      actions: [{ label: subjectCount(h.vfs, f.path) ? `Create BIDS dataset from all ${subjectCount(h.vfs, f.path)} subfolders…` : "Create BIDS dataset…", run: () => h.createBids("nifti", [f.path], niftiTarget(h.vfs, f.path)), primary: true },
+        ...(h.deleteData ? [{ label: "Delete…", run: () => h.deleteData?.(f.path), danger: true }] : [])] };
   }
 
   /** The BIDS datasets ready for QSM. */
@@ -397,7 +416,7 @@ export class Guide {
       if (f.kind === "bids") {
         if (f.status === "arriving") continue;
         if (f.status === "checking") return { tone: "busy", parts: [`Checking ${name(f.path)} with qsmxt validate…`] };
-        if (f.status === "failed") return { tone: "warn", parts: [`${name(f.path)} is not ready for QSM: ${f.error ?? "see qsmxt validate"}`, ["Validate", () => void h.command(`qsmxt validate ${quote(f.path)}`)]] };
+        if (f.status === "failed") return { tone: "warn", parts: [`${name(f.path)} is not ready for QSM: ${f.error ?? "see qsmxt validate"}`, ["Details", () => void h.command(`qsmxt validate ${quote(f.path)}`)]] };
         if (results.has(f.path)) continue;
         const inTui = this.tuiState?.bids_dir === f.path;
         return {

@@ -196,6 +196,8 @@ pre {
 .context-menu button.starts, .context-menu button.starts span { color: #c4a7ff; }
 .context-menu .menu-header { padding: 6px 10px 2px; color: var(--muted); font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
 .context-menu button:disabled { opacity: 0.45; cursor: default; }
+.context-menu button.danger, .context-menu button.danger span { color: #ff8a8a; }
+.context-menu button.danger:hover { background: rgb(255 107 107 / 0.14); }
 .context-menu button:disabled:hover { background: none; }
 
 .tab-label.unsaved::after { content: " ●"; color: #f5c46b; }

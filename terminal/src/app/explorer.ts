@@ -34,6 +34,8 @@ export interface ExplorerOptions {
   menu?(entry: Entry): MenuItem[];
   /** Actions on several entries selected together (Ctrl- or Shift-click), for their context menu. */
   menuMany?(entries: Entry[]): MenuItem[];
+  /** Deleting an entry the page handles itself (asking first): its handler, else the usual Delete. */
+  remove?(entry: Entry): (() => void) | undefined;
 }
 
 export interface Badge {
@@ -512,7 +514,9 @@ export class Explorer {
       items.push(["Open terminal here", "", () => this.actions.terminalHere(entry.dir ? entry.path : parentOf(entry.path))]);
       items.push(["Copy path", "", () => void navigator.clipboard?.writeText(`${this.location}/${entry.path}`)]);
       if (!entry.mounted) {
-        items.push(["Rename", "F2", () => this.rename(entry.path)], ["Delete", "Del", () => void this.delete(entry)]);
+        items.push(["Rename", "F2", () => this.rename(entry.path)]);
+        // Last, red, after a separator (showMenu).
+        items.push([this.options.remove?.(entry) ? "Delete…" : "Delete", "Del", () => void this.delete(entry)]);
       }
     }
     const extra = uniqueLabels(entry ? this.options.menu?.(entry) ?? [] : []);
@@ -531,9 +535,11 @@ export class Explorer {
         run();
       });
       return item;
-    }), ...(extra.length ? [separator] : []), ...items.map(([label, key, run]) => {
+    }), ...(extra.length ? [separator] : []), ...items.flatMap(([label, key, run]) => {
       const item = document.createElement("button");
       item.type = "button";
+      const danger = label.startsWith("Delete");
+      if (danger) item.className = "danger";
       const text = document.createElement("span");
       text.textContent = label;
       const shortcut = document.createElement("kbd");
@@ -543,7 +549,7 @@ export class Explorer {
         this.menu.hidden = true;
         run();
       });
-      return item;
+      return danger ? [document.createElement("hr"), item] : [item];
     }));
     this.placeMenu(event);
   }
@@ -627,6 +633,8 @@ export class Explorer {
 
   private async delete(entry: Entry): Promise<void> {
     if (entry.mounted) return;
+    const own = this.options.remove?.(entry);
+    if (own) return own();
     if (!await ask(`Delete /data/${entry.path}${entry.dir ? " and everything in it" : ""}?`, { confirm: "Delete", danger: true })) {
       this.element.focus({ preventScroll: true });
       return;
