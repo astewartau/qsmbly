@@ -249,6 +249,8 @@ button.link.muted { color: var(--muted); font-size: 11px; }
 .run-warnings p { margin: 2px 0 0 14px; }
 .run-step.failed .run-dot { background: var(--bad); }
 .run-step.failed .run-step-label { color: var(--bad); }
+.run-step.stopped .run-dot { background: #f5c46b; }
+.run-step.stopped .run-step-time { color: #f5c46b; }
 .run-step.queued .run-step-label { color: var(--muted); font-style: italic; }
 .run-error { color: var(--bad); white-space: pre-wrap; }
 .run-timings { border-collapse: collapse; width: 100%; font-size: 12px; margin-top: 4px; }

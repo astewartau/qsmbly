@@ -29,7 +29,7 @@ export interface JobsHost {
   start(args: string[], cwd: string, output: (fd: number, data: Uint8Array) => void, size: () => [number, number], event: (json: string) => void): WasiProcess;
   /** A follower of one process's run events (the run viewer and the banner): `event`, and
    * whether any arrived. */
-  follower(): { event(json: string): void; readonly emitted: boolean };
+  follower(): { event(json: string): void; readonly emitted: boolean; ended?(stopped: boolean): void };
   /** After a process ends (the explorer, the "files written" toast unless its events showed them). */
   exited(process: WasiProcess, emitted: boolean): void;
   /** Sets up a new terminal: options and clickable paths (relative to `cwd()`). */
@@ -50,7 +50,7 @@ const OUT_OF_MEMORY = /memory allocation of \d+ bytes failed|out of memory|Canno
  */
 export interface JobScript {
   next(previous?: { args: string[]; code: number; memory: number }): string[] | undefined;
-  follower: { event(json: string): void; readonly emitted: boolean };
+  follower: { event(json: string): void; readonly emitted: boolean; ended?(stopped: boolean): void };
   /** After the last process (or a stop), with the last one's exit code. */
   done?(code: number | undefined): void;
   /** A process ran out of memory: its run's failure says so (the script goes on). */
@@ -340,7 +340,9 @@ class JobTab extends TermView {
       if (this.disposed || (this.state as JobState) === "stopped" || !this.script) break;
       args = this.script.next({ args, code, memory: process.memoryBytes });
     }
+    // Stopped, closed, killed or crashed without its run's end: the run view ends it (no next run starts).
     release();
+    follower.ended?.((this.state as JobState) === "stopped");
     this.script?.done?.(code);
     if (code === undefined) return undefined;
     if (this.disposed) return code;

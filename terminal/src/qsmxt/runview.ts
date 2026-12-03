@@ -45,6 +45,8 @@ export interface Step {
   cached?: boolean;
   /** It never finished: its run failed or stopped. */
   failed?: boolean;
+  /** It never finished because the run was stopped. */
+  stopped?: boolean;
   /** What it is doing, while it runs ("Rescaling phase to radians"). */
   what?: string;
 }
@@ -70,7 +72,7 @@ export interface RunState {
   steps: Step[];
   outputs: Output[];
   warnings: string[];
-  finished?: { ok: boolean; error?: string; methods?: string; seconds: number };
+  finished?: { ok: boolean; error?: string; methods?: string; seconds: number; stopped?: boolean };
   /** Read back from a derivatives folder (results.ts) rather than followed as a run. */
   saved?: boolean;
   /** Each run's end (`run_done`), by run. */
@@ -447,7 +449,8 @@ export class RunView implements View {
     const failed = statuses.filter((x) => x === "failed").length;
     const done = statuses.filter((x) => x === "done").length;
     let verdict = "";
-    if (s.finished && !s.saved) verdict = s.runs.length > 1 ? `${done} of ${s.runs.length} done${failed ? ` · ${failed} failed` : ""} · ${seconds(s.finished.seconds)}` : s.finished.ok ? `Done in ${seconds(s.finished.seconds)}` : "Failed";
+    if (s.finished?.stopped && !s.saved) verdict = `${s.finished.error === "Stopped by you" ? "Stopped by you" : "Stopped"}${s.runs.length > 1 && done ? ` · ${done} of ${s.runs.length} done` : ""}`;
+    else if (s.finished && !s.saved) verdict = s.runs.length > 1 ? `${done} of ${s.runs.length} done${failed ? ` · ${failed} failed` : ""} · ${seconds(s.finished.seconds)}` : s.finished.ok ? `Done in ${seconds(s.finished.seconds)}` : "Failed";
     else if (!s.finished) verdict = s.runs.length > 1 ? `${done} of ${s.runs.length} done` : "Running…";
     if (verdict) parts.push(el("span", `run-verdict ${failed ? (done ? "partial" : "failed") : s.finished ? "ok" : ""}`, verdict));
     // The run shown's memory: estimated, and what it took (quietly).
@@ -458,7 +461,8 @@ export class RunView implements View {
     parts.push(el("span", "run-head-gap"));
     const failedRuns = s.runs.filter((r) => runStatus(s, r) === "failed");
     if (failedRuns.length && (s.finished || s.saved) && this.host.rerun) {
-      const again = el("button", "run-head-button", `Re-run failed (${failedRuns.length})`);
+      const label = s.finished?.stopped ? (s.runs.length > 1 ? `Re-run (${failedRuns.length})` : "Re-run") : `Re-run failed (${failedRuns.length})`;
+      const again = el("button", "run-head-button", label);
       again.type = "button";
       again.title = `Run ${failedRuns.map(runLabel).join(", ")} again, with the same settings`;
       again.addEventListener("click", () => this.host.rerun?.(s, failedRuns));
@@ -557,6 +561,24 @@ export class RunView implements View {
     this.grid?.dispose();
     this.compare?.dispose();
     this.viewer.dispose?.();
+  }
+
+  /**
+   * The process ended without the run's end (`run_finished`): stopped by the user (`stopped`),
+   * or killed or crashed. The run ends here as stopped, its unfinished steps with it.
+   */
+  ended(stopped: boolean): void {
+    if (this.state.finished) return;
+    const last = Math.max(0, ...this.state.steps.map((x) => x.started + (x.seconds ?? 0)));
+    for (const step of this.state.steps) if (step.seconds === undefined) step.stopped = true;
+    for (const run of this.state.runs) {
+      if (this.state.done?.[run]) continue;
+      if (this.state.steps.some((x) => x.run === run)) (this.state.done ??= {})[run] = { ok: false, error: stopped ? "Stopped by you" : "It stopped" };
+    }
+    this.handle({ event: "run_finished", time: last, ok: false, error: stopped ? "Stopped by you" : "QSMxT stopped before the run finished" } as RunEvent);
+    this.state.finished!.stopped = true;
+    this.renderHead();
+    this.host.changed(this.state);
   }
 
   handle(event: RunEvent): void {
@@ -778,7 +800,7 @@ export class RunView implements View {
     // A step's row is made again only when what it shows changed (its state, time, outputs, the
     // outputs shown or compared, an echo picked); otherwise the row already on the page is kept.
     const item = (key: string, step: Step | undefined, outputs: Output[]) => {
-      const sig = JSON.stringify([step?.label, step?.seconds, step?.failed, step?.cached, outputs.map((o) => o.path),
+      const sig = JSON.stringify([step?.label, step?.seconds, step?.failed, step?.stopped, step?.cached, outputs.map((o) => o.path),
         outputs.filter((o) => shown.has(o.path) || compared.has(o.path)).map((o) => [o.path, shown.has(o.path), compared.has(o.path)]),
         outputs.map((o) => this.echoes.get(`${o.step}:${o.label}`)), this.selectedOutput && outputs.includes(this.selectedOutput)]);
       const old = this.rows.get(key);
@@ -824,12 +846,12 @@ export class RunView implements View {
   }
 
   private stepItem(step: Step | undefined, outputs: Output[], shown: Set<string | undefined>, compared: Set<string>): HTMLElement {
-    const state = !step ? "done" : step.failed ? "failed" : step.seconds === undefined ? "running" : step.cached ? "cached" : "done";
+    const state = !step ? "done" : step.stopped ? "stopped" : step.failed ? "failed" : step.seconds === undefined ? "running" : step.cached ? "cached" : "done";
     const item = el("li", `run-step ${state}`);
     const head = el("div", "run-step-head");
     const mark = el("span", state === "running" ? "run-spinner" : "run-dot");
     const label = el("span", "run-step-label", step?.label ?? "Other outputs");
-    const time = el("span", "run-step-time", !step ? "" : step.failed ? "did not finish" : step.cached ? "cached" : step.seconds === undefined ? "" : seconds(step.seconds));
+    const time = el("span", "run-step-time", !step ? "" : step.stopped ? "stopped" : step.failed ? "did not finish" : step.cached ? "cached" : step.seconds === undefined ? "" : seconds(step.seconds));
     head.append(mark, label, time);
     if (step && this.state.runs.length > 1) head.title = step.run;
     item.append(head);

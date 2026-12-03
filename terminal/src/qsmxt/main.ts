@@ -1102,11 +1102,18 @@ recogniser.onUpdate(() => refreshSoon(50));
 let runView: RunView | undefined;
 let runCount = 0;
 let lastRunPanel = "";
-function runFollower(): { event(json: string): void; readonly emitted: boolean } {
+function runFollower(): { event(json: string): void; readonly emitted: boolean; ended(stopped: boolean): void } {
   let view: RunView | undefined;
   let emitted = false;
   return {
     get emitted() { return emitted; },
+    ended(stopped: boolean): void {
+      // The process ended without the run's end (stopped, its tab closed, killed or crashed).
+      if (!view || view.state.finished) return;
+      view.ended(stopped);
+      recogniser.recheck(String(view.state.bidsDir));
+      showProgressInTitle();
+    },
     event(json: string): void {
       if (json.includes('"tui_')) return followTui(json);
       let event: RunEvent;
@@ -1451,6 +1458,7 @@ const guide = new Guide({
     runMenu(pipelinesHost, anchor ?? $("#tree"), bids, [], found?.kind === "bids" ? found.report : undefined);
   },
   deleteData: (path) => void deleteData(path),
+  rerun: (state, runs) => rerunRuns(state, runs),
 }, $("#banner"));
 
 /** The bytes under `path` (from the files' sizes; nothing is read). */
@@ -1638,6 +1646,7 @@ const shell = new Shell(terminal, vfs, {
     const activity = writing(args);
     void process.exited.then(() => {
       activity?.done();
+      follower.ended(false);
       afterExit(process, follower.emitted);
     });
     return process;
@@ -1991,16 +2000,16 @@ function showProgressInTitle(): void {
     const fraction = (finishedRuns + Math.min(1, stepsDone / perRun)) / Math.max(1, s.runs.length);
     title = `▶ ${s.runs.length > 1 ? `${Math.min(s.runs.length, finishedRuns + 1)}/${s.runs.length} · ` : ""}${Math.round(100 * fraction)}% · ${BASE_TITLE}`;
   } else if (s?.finished && !s.saved && lastTitleState.startsWith("▶")) {
-    title = `${s.finished.ok ? "✓ Done" : "✗ Failed"} · ${BASE_TITLE}`;
+    title = `${s.finished.ok ? "✓ Done" : s.finished.stopped ? "■ Stopped" : "✗ Failed"} · ${BASE_TITLE}`;
   } else if (running) title = `▶ ${BASE_TITLE}`;
-  else if (/^[✓✗]/.test(lastTitleState)) title = lastTitleState;
+  else if (/^[✓✗■]/.test(lastTitleState)) title = lastTitleState;
   lastTitleState = title;
   if (document.title !== title) document.title = title;
 }
 setInterval(showProgressInTitle, 1500);
 // The finished mark stays until the tab is come back to (focused again), then goes.
 window.addEventListener("focus", () => setTimeout(() => {
-  if (/^[✓✗]/.test(lastTitleState)) {
+  if (/^[✓✗■]/.test(lastTitleState)) {
     lastTitleState = BASE_TITLE;
     document.title = BASE_TITLE;
   }

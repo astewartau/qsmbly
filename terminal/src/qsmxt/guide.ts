@@ -37,6 +37,8 @@ export interface GuideHost {
   createBids(from: "nifti" | "dicom", inputs: string[], target: string): void;
   /** Run pipeline…: the pipelines menu for `bids`, at `anchor` (pipelines.ts). */
   runPipeline?(bids: string, anchor?: HTMLElement): void;
+  /** Runs `runs` of a run again, with the same settings (main.ts). */
+  rerun?(state: RunState, runs: string[]): void;
   /** Deletes a recognised dataset or results folder, asking first (main.ts). */
   deleteData?(path: string): void;
 }
@@ -354,7 +356,12 @@ export class Guide {
       const f = run.finished;
       tone = f.ok ? "ok" : "warn";
       const done = run.runs.filter((r) => runStatus(run, r) === "done").length;
-      if (!f.ok && run.runs.length > 1 && done) {
+      const unfinished = run.runs.filter((r) => runStatus(run, r) !== "done");
+      if (f.stopped) {
+        parts.push(`${f.error === "Stopped by you" ? "Stopped by you" : "QSM stopped before it finished"}${run.runs.length > 1 ? ` · ${done} of ${run.runs.length} runs done` : ""}`);
+        if (this.host.rerun && unfinished.length) parts.push(["Re-run", () => this.host.rerun?.(run, unfinished)]);
+        parts.push(["Show the run", () => this.host.showRun()]);
+      } else if (!f.ok && run.runs.length > 1 && done) {
         // Some runs done, some failed: what there is, and where to see why.
         parts.push(`${done} of ${run.runs.length} runs done, ${run.runs.length - done} failed (${seconds(f.seconds)}):`, ["Show the run", () => this.host.showRun()]);
         parts.push(["Download results", () => this.host.download(run.outputDir)]);
