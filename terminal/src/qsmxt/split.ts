@@ -1,7 +1,7 @@
 /**
  * A `qsmxt run` over several runs, as a process per run: each run gets its own memory (a browser
  * gives each WebAssembly process at most 4 GB), as `qsmxt slurm` splits a job. A dry run first
- * (`--dry-run --events`, QSMxT's `run_plan` event) gives the runs, each one's memory estimate and
+ * (`--dry --events`, QSMxT's `run_plan` event) gives the runs, each one's memory estimate and
  * what the workers need; each run is then `qsmxt run … --include <key> --no-dataset-steps`, one
  * after another in one job tab, and `qsmxt aggregate` does the dataset-level steps over those that
  * succeeded, so the derivatives and methods text are what one process would have written. One run
@@ -26,6 +26,8 @@ export interface RunPlan {
   source_dicom: string | null;
   dicom_outputs: string[] | null;
   accepts: boolean;
+  /** The named variant the results go to (`--variant`), null for derivatives/qsmxt. */
+  variant?: { slug: string; name: string } | null;
 }
 
 /** Above this, a run is warned about before it starts (a process has 4 GB at most). */
@@ -40,11 +42,22 @@ export function splittable(args: string[]): boolean {
 }
 
 /** The plan of `qsmxt <args>` (a run), from a dry run with events; undefined when there is none. */
-export async function planOf(args: string[], quiet: (args: string[]) => Promise<{ code: number }>, vfs: Vfs): Promise<RunPlan | undefined> {
+export async function planOf(args: string[], quiet: (args: string[]) => Promise<{ code: number; stderr?: string }>, vfs: Vfs, failed?: (error: string) => void): Promise<RunPlan | undefined> {
   const file = `/tmp/qsmxt-plan-${Date.now().toString(36)}.jsonl`;
   try {
-    const result = await quiet([...args, "--dry-run", "--events", file]);
-    if (result.code !== 0 || !vfs.exists(file)) return undefined;
+    const result = await quiet([...args, "--dry", "--events", file]);
+    if (result.code !== 0 || !vfs.exists(file)) {
+      // Why it was refused: its run_finished's error, else the last line it wrote.
+      let error = "";
+      try {
+        for (const line of new TextDecoder().decode(vfs.readFile(file)).split("\n")) {
+          const e = JSON.parse(line || "{}") as { event?: string; error?: string };
+          if (e.event === "run_finished" && e.error) error = e.error;
+        }
+      } catch {}
+      failed?.(error || (result.stderr ?? "").trim().split("\n").pop() || "");
+      return undefined;
+    }
     const lines = new TextDecoder().decode(vfs.readFile(file)).split("\n");
     for (const line of lines) {
       try {
@@ -85,6 +98,10 @@ export function splitScript(host: SplitHost, plan: RunPlan, line: string): JobSc
     ...(plan.source_dicom ? ["--source-dicom", plan.source_dicom] : []),
     ...(plan.dicom_outputs?.length ? ["--dicom-outputs", plan.dicom_outputs.join(",")] : []),
   ];
+  // A named variant: every process writes to it; only the first replaces what it held (with
+  // --replace), the others find it holding these settings.
+  const variant = plan.variant ? ["--variant", plan.variant.name] : [];
+  const replace = /(^|\s)--replace(\s|$)/.test(line);
   const keys = plan.runs.map((r) => r.key);
   const done = new Map<string, { ok: boolean; error?: string }>();
   const inner = host.follower();
@@ -140,12 +157,12 @@ export function splitScript(host: SplitHost, plan: RunPlan, line: string): JobSc
       if (aggregated) return undefined;
       current++;
       if (current < keys.length) {
-        return ["run", ...positional, ...shared, ...workerOnly, "--include", keys[current], "--no-dataset-steps"];
+        return ["run", ...positional, ...shared, ...variant, ...(replace && current === 0 && variant.length ? ["--replace"] : []), ...workerOnly, "--include", keys[current], "--no-dataset-steps"];
       }
       aggregated = true;
       const ok = keys.filter((k) => done.get(k)?.ok);
       if (!ok.length) return undefined;
-      return ["aggregate", ...positional, ...shared, ...(plan.clean_intermediates ? ["--clean-intermediates"] : []),
+      return ["aggregate", ...positional, ...shared, ...variant, ...(plan.clean_intermediates ? ["--clean-intermediates"] : []),
         "--include", ...ok, "--command-line", line];
     },
     outOfMemory(args) {

@@ -3,7 +3,7 @@
  * threads), in an xterm.js terminal, with the files at /data in an explorer and NiiVue tabs, all
  * in a docking layout (dock.ts).
  */
-import { datasetOf, resultsSources, variantOf } from "./datamodel.ts";
+import { datasetOf, resultsSources, variantName, variantOf } from "./datamodel.ts";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal, type ILink } from "@xterm/xterm";
 import { Gunzip } from "fflate";
@@ -1263,7 +1263,7 @@ function startProcess(args: string[], cwd: string, output: (fd: number, data: Ui
     event(json);
   };
   const process = new WasiProcess({ module, args: ["qsmxt", ...args], env: { ...environment(), PWD: cwd }, cwd, vfs, host: { ...host, event: followed }, output, size });
-  if (args[0] === "run" && !args.includes("--dry-run")) {
+  if (args[0] === "run" && !(args.includes("--dry") || args.includes("--dry-run"))) {
     sampleProcess(vfs, () => process.memoryBytes, process.exited, () => runView?.state, () => runs);
     // What the run reads stays in memory while it goes (vfs.ts hold).
     const release = vfs.hold();
@@ -1378,7 +1378,11 @@ async function command(line: string): Promise<number | undefined> {
  * and over several runs, a process per run with one run view (split.ts).
  */
 async function runQsmJob(args: string[], line: string): Promise<number | undefined> {
-  const plan = await planOf(args, quiet, vfs);
+  let refused = "";
+  const plan = await planOf(args, quiet, vfs, (error) => { refused = error; });
+  // A named variant holding results made with other settings: replace them, or keep both.
+  const clash = refused.match(/Variant '([^']+)' holds results made with other settings( \((.*)\))?/);
+  if (!plan && clash) return variantClash(args, clash[1], clash[3]);
   if (!plan) return jobs.run(line);
   const heavy = plan.runs.filter((r) => r.memory_bytes > MEMORY_WARN_BYTES);
   if (heavy.length) {
@@ -1392,6 +1396,52 @@ async function runQsmJob(args: string[], line: string): Promise<number | undefin
   if (plan.runs.length < 2 || plan.accepts) return jobs.run(line);
   const script = splitScript({ vfs, follower: runFollower }, plan, line);
   return jobs.run(line, script, `QSM run: ${plan.runs.length} runs`);
+}
+
+/** A name's slug, as QSMxT makes it (`saved_pipeline::slug`). */
+function slugOf(name: string): string {
+  let s = "";
+  for (const ch of name.trim().toLowerCase()) {
+    const c = /[a-z0-9._-]/.test(ch) ? ch : "-";
+    if (!(c === "-" && s.endsWith("-"))) s += c;
+  }
+  return s.replace(/^[^a-z0-9]+/, "").replace(/-+$/, "");
+}
+
+/**
+ * `qsmxt run … --variant` refused: the variant holds results made with other settings. As the
+ * TUI asks: Replace results (`--replace`), Keep both (a new variant "<name> (2)", the next free
+ * number), or Cancel.
+ */
+async function variantClash(args: string[], slug: string, differs?: string): Promise<number | undefined> {
+  const bids = args[1];
+  const base = vfs.exists(`${bids}/derivatives/qsmxt-variants`) ? bids : args[2] && !args[2].startsWith("-") ? args[2] : bids;
+  const container = `${base}/derivatives/qsmxt-variants`;
+  const name = variantName(vfs, `${container}/${slug}`) ?? slug;
+  const choice = await askChoice(`${name}'s results were made with different settings${differs ? ` (${differs})` : ""}.`, [
+    { label: "Replace results", value: "replace" as const, danger: true },
+    { label: "Keep both", value: "both" as const },
+  ], "Cancel");
+  if (!choice) return undefined;
+  // The arguments without --variant [name] and --replace.
+  const rest: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--replace") continue;
+    if (args[i] === "--variant") {
+      if (args[i + 1] !== undefined && !args[i + 1].startsWith("-")) i++;
+      continue;
+    }
+    if (args[i].startsWith("--variant=")) continue;
+    rest.push(args[i]);
+  }
+  let variant = name;
+  if (choice === "both") {
+    let n = 2;
+    while (vfs.exists(`${container}/${slugOf(`${name} (${n})`)}`)) n++;
+    variant = `${name} (${n})`;
+  }
+  const next = ["qsmxt", ...rest, "--variant", variant, ...(choice === "replace" ? ["--replace"] : [])];
+  return command(next.map((w) => quote(w)).join(" "));
 }
 
 /**

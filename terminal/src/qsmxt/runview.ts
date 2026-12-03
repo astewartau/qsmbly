@@ -4,6 +4,7 @@
  * written, shown in a NiiVue viewer that follows the run, and at the end a summary with the
  * methods text QSMxT wrote.
  */
+import { cachedStep } from "./results.ts";
 import { MaskControl } from "./maskcontrol.ts";
 import type { View } from "../app/viewers.ts";
 import type { Vfs } from "./vfs.ts";
@@ -47,6 +48,8 @@ export interface Step {
   failed?: boolean;
   /** It never finished because the run was stopped. */
   stopped?: boolean;
+  /** A cached step: how long it took when it ran, if known. */
+  was?: number;
   /** What it is doing, while it runs ("Rescaling phase to radians"). */
   what?: string;
 }
@@ -621,9 +624,13 @@ export class RunView implements View {
         // Its name (the stage's, as the run record has it), and what it is doing, for a status line.
         s.steps.push({ run: String(event.run), step: String(event.step), label: String(event.label ?? event.what ?? event.step), what: event.what ? String(event.what) : undefined, started: event.time });
         break;
-      case "step_cached":
-        s.steps.push({ run: String(event.run), step: String(event.step), label: String(event.label ?? event.step), started: event.time, cached: true, seconds: 0 });
+      case "step_cached": {
+        // Its outputs, from the run's state on disk (the event lists none), shown as a step's that ran.
+        const found = cachedStep(this.host.vfs, s.outputDir, String(event.run), String(event.step));
+        s.steps.push({ run: String(event.run), step: String(event.step), label: String(event.label ?? event.step), started: event.time, cached: true, seconds: 0, was: found.seconds });
+        for (const o of found.outputs) if (!s.outputs.some((x) => x.path === o.path)) s.outputs.push(o);
         break;
+      }
       case "step_finished": {
         const step = [...s.steps].reverse().find((x) => x.run === event.run && x.step === event.step && x.seconds === undefined);
         if (step) {
@@ -885,6 +892,10 @@ export class RunView implements View {
     const mark = el("span", state === "running" ? "run-spinner" : "run-dot");
     const label = el("span", "run-step-label", step?.label ?? "Other outputs");
     const time = el("span", "run-step-time", !step ? "" : step.stopped ? "stopped" : step.failed ? "did not finish" : step.cached ? "cached" : step.seconds === undefined ? "" : seconds(step.seconds));
+    if (step?.cached && step.was) {
+      time.append(el("span", "run-step-was", ` · ${seconds(step.was)}`));
+      time.title = `Reused from an earlier run; it took ${seconds(step.was)} then`;
+    }
     head.append(mark, label, time);
     if (step && this.state.runs.length > 1) head.title = step.run;
     item.append(head);

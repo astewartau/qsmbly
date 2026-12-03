@@ -8,6 +8,7 @@
 import { datasetOf, variantName } from "./datamodel.ts";
 import type { Output, RunState } from "./runview.ts";
 import { describe } from "./outputs.ts";
+import { workflowDir } from "./resources.ts";
 import type { Vfs } from "./vfs.ts";
 
 interface PipelineState {
@@ -48,7 +49,9 @@ export function resultsFromDisk(vfs: Vfs, deriv: string): RunState | undefined {
     for (const step of order) {
       const done = ps.completed_steps[step.id];
       const seconds = json<{ duration_secs?: number }>(vfs, `${dir}/${step.id}/provenance.json`)?.duration_secs;
-      state.steps.push({ run, step: step.id, label: step.label, started: 0, seconds: seconds ?? 0, cached: !done && step.state !== "computed" });
+      // A step reused from an earlier run is "cached", its outputs listed as any step's.
+      const cached = step.state === "cached" || (!done && step.state !== "computed");
+      state.steps.push({ run, step: step.id, label: step.label, started: 0, seconds: cached ? 0 : seconds ?? 0, cached, was: cached ? seconds : undefined });
       for (const path of done?.outputs ?? []) {
         if (!vfs.exists(path)) continue;
         const what = describe(path, step.id);
@@ -61,4 +64,20 @@ export function resultsFromDisk(vfs: Vfs, deriv: string): RunState | undefined {
   const methods = `${deriv}/methods.md`;
   state.finished = { ok: true, seconds: state.steps.reduce((n, s) => n + (s.seconds ?? 0), 0), methods: vfs.exists(methods) ? methods : undefined };
   return state;
+}
+
+/**
+ * A step a run reported cached (`step_cached`, which lists no files): its outputs, from the run's
+ * `.pipeline_state.json` (as the saved results read them), and how long it took when it ran.
+ */
+export function cachedStep(vfs: Vfs, deriv: string, run: string, step: string): { outputs: Output[]; seconds?: number } {
+  const dir = workflowDir(vfs, deriv, run);
+  if (!dir) return { outputs: [] };
+  const ps = json<PipelineState>(vfs, `${dir}/.pipeline_state.json`);
+  const outputs: Output[] = [];
+  for (const path of ps?.completed_steps?.[step]?.outputs ?? []) {
+    if (!vfs.exists(path)) continue;
+    outputs.push({ run, step, path, ...describe(path, step), published: !path.includes("/workflow/") });
+  }
+  return { outputs, seconds: json<{ duration_secs?: number }>(vfs, `${dir}/${step}/provenance.json`)?.duration_secs };
 }
