@@ -32,7 +32,7 @@ import { downloadZip as zipDownload, type ZipItem } from "./download.ts";
 import { LIBRARY, runMenu, saveTuiAsPipeline, type PipelinesHost } from "./pipelines.ts";
 import { stopAndClose } from "./jobs.ts";
 import { PipelinesPanel } from "./pipelinespanel.ts";
-import { sampleProcess } from "./resources.ts";
+import { sampleProcess, workflowDir } from "./resources.ts";
 import { QuietServer } from "./quietserver.ts";
 import { DatasetsView } from "./datasets.ts";
 import { DatasetView } from "./datasetview.ts";
@@ -1563,6 +1563,60 @@ function bytesUnder(path: string): number {
 }
 
 /**
+ * Whether nothing uses `path` now (the TUI on it, the terminal's command or a job naming it):
+ * when something does, asks whether to stop it first (Stop and delete), and stops it.
+ */
+async function stopUsersOf(path: string, inside: (p: string | undefined) => boolean, name: string, verb: string): Promise<boolean> {
+  const tui = shell.tuiRunning && inside(tuiState?.bids_dir);
+  const terminalCommand = shell.busy && !shell.tuiRunning && shell.current.includes(path);
+  const jobsOn = jobs.active.filter((j) => j.line.includes(path));
+  const users = [...(tui ? ["the TUI"] : []), ...(terminalCommand ? ["the terminal's command"] : []), ...jobsOn.map((j) => `"${j.title}"`)];
+  if (!users.length) return true;
+  const go = await askChoice(`${name} is in use by ${users.join(", ")}.`, [{ label: `Stop and ${verb}`, value: "stop" as const, danger: true }], "Cancel");
+  if (go !== "stop") return false;
+  if (tui || terminalCommand) shell.stop();
+  for (const j of jobsOn) dock.close(j.id);
+  // Until they have ended (a few seconds at most).
+  const until = performance.now() + 5000;
+  while (performance.now() < until && ((tui || terminalCommand) && shell.busy || jobs.active.some((j) => jobsOn.some((x) => x.id === j.id)))) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return true;
+}
+
+/** "Delete this run's results…": run `run`'s outputs in results folder `deriv` and its workflow
+ * folder, asking first with their size. */
+async function deleteRunResults(deriv: string, run: string): Promise<void> {
+  const state = resultsFromDisk(vfs, deriv);
+  const files = new Set<string>((state?.outputs ?? []).filter((o) => o.run === run && o.published).map((o) => o.path));
+  const work = workflowDir(vfs, deriv, run);
+  let bytes = 0;
+  for (const f of files) bytes += (vfs.lookup(f) as { size?: number } | undefined)?.size ?? 0;
+  if (work) bytes += bytesUnder(work);
+  if (!files.size && !work) return toast(`No results of ${run.replace(/_/g, " · ")} to delete.`, "info");
+  const label = run.replace(/_/g, " · ");
+  if (!await stopUsersOf(deriv, (p) => !!p && (deriv.startsWith(`${p}/`) || p === deriv), label, "delete")) return;
+  if (!await ask(`Delete the results of ${label} (${formatSize(bytes)})? Its other runs' results stay.`, { confirm: "Delete", danger: true })) return;
+  for (const f of files) {
+    try {
+      vfs.remove(f);
+    } catch {}
+  }
+  if (work) {
+    try {
+      vfs.remove(work);
+    } catch {}
+  }
+  const open = lastResults?.deref();
+  if (open?.state.outputDir === deriv) dock.close(`results:${deriv}`);
+  await explorer.refresh();
+  recogniser.scan();
+  datasetsSoon();
+  void showStoreUse();
+  toast(`Deleted the results of ${label}.`, "info");
+}
+
+/**
  * Delete… on a dataset, a results folder or a DICOM or NIfTI folder: asks first, with what goes
  * and its size. Deleting a dataset takes its results too. A folder linked from this computer is
  * only removed from QSMxT (unlinked): its files there stay. Refused while a command or the TUI
@@ -1570,13 +1624,8 @@ function bytesUnder(path: string): number {
  */
 async function deleteData(path: string): Promise<void> {
   const inside = (p: string | undefined) => !!p && (p === path || p.startsWith(`${path}/`) || path.startsWith(`${p}/`));
-  const busyWith = [
-    ...(shell.tuiRunning && inside(tuiState?.bids_dir) ? ["the TUI"] : []),
-    ...((shell.busy && !shell.tuiRunning && shell.current.includes(path)) ? ["the terminal's command"] : []),
-    ...jobs.holders.filter((h) => h.includes(path.split("/").pop()!)).map((h) => `"${h}"`),
-  ];
   const name = path.replace(/^\/data\/?/, "");
-  if (busyWith.length) return toast(`${name} is in use by ${busyWith.join(", ")}: stop or close it first, then delete.`, "info");
+  if (!await stopUsersOf(path, inside, name, "delete")) return;
   const found = recogniser.found.get(path);
   const linkedName = linked.list().find((f) => path === `/data/${f.name}`)?.name;
   const inLinked = linked.list().find((f) => path.startsWith(`/data/${f.name}/`))?.name;
@@ -1636,6 +1685,7 @@ const datasets = new DatasetsView({
   command: (line) => void command(line),
   tui,
   viewDataset: (bids, run) => viewDataset(bids, run),
+  deleteRunResults: (deriv, run) => void deleteRunResults(deriv, run),
 });
 $("#datasets-pane").append(datasets.element);
 // The Pipelines tab (pipelinespanel.ts).

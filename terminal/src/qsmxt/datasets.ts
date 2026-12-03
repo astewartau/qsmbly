@@ -36,6 +36,8 @@ export interface DatasetsHost {
   tuiRunning(): boolean;
   /** View dataset (datasetview.ts): its runs' inputs, or run `run`'s. */
   viewDataset?(bids: string, run?: string): void;
+  /** Deletes run `run`'s results in `deriv`, asking first. */
+  deleteRunResults?(deriv: string, run: string): void;
 }
 
 type Filter = "all" | "none" | "failed" | "mask";
@@ -243,7 +245,8 @@ export class DatasetsView {
       const many = this.picked.has(id) && this.picked.size > 1;
       const one = !pick.include.includes("*");
       popupMenu(main, many ? this.manyActions(main) : [[`Run QSM for ${pick.label}`, () => this.runQsm([pick])], ["Run pipeline…", () => this.runWith(main, pick.bids, [pick.include])],
-        ...(one && this.host.viewDataset ? [["View inputs", () => this.host.viewDataset?.(pick.bids, pick.include)] as MenuEntry] : [])]);
+        ...(one && this.host.viewDataset ? [["View inputs", () => this.host.viewDataset?.(pick.bids, pick.include)] as MenuEntry] : []),
+        ...(one && result && this.host.deleteRunResults ? [["Delete this run's results…", () => this.host.deleteRunResults?.(`${pick.bids}/derivatives/qsmxt`, pick.include), { danger: true }] as MenuEntry] : [])]);
     });
     row.append(main);
     return row;
