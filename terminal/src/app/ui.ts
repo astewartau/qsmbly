@@ -182,3 +182,15 @@ export function askText(message: string, initial = "", confirm = "OK"): Promise<
     input.select();
   });
 }
+
+
+/** Menu items that start something (run QSMxT, drive the TUI): shown in the accent colour. */
+export function startsSomething(label: string): boolean {
+  return /^(Run|Re-run|Open in TUI|Load in TUI|Validate|Create BIDS|Convert|Build BIDS|Tune)/.test(label);
+}
+
+/** Menu items without repeats: the first of each label is kept. */
+export function uniqueLabels<T extends [string, ...unknown[]]>(items: T[]): T[] {
+  const seen = new Set<string>();
+  return items.filter(([label]) => !seen.has(label) && !!seen.add(label));
+}

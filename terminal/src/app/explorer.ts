@@ -1,6 +1,6 @@
 import { formatSize, type Entry, type WorkspaceFiles } from "./files.ts";
 import { EMPTY_NOTEBOOK } from "./notebook.ts";
-import { ask, askChoice } from "./ui.ts";
+import { ask, askChoice, startsSomething, uniqueLabels } from "./ui.ts";
 
 /** The type of an explorer drag's data: the dragged entry's workspace path. */
 const DRAG_TYPE = "application/x-workspace-path";
@@ -475,7 +475,7 @@ export class Explorer {
     this.menu.replaceChildren(...items.map(([label, key, run], i) => {
       const item = document.createElement("button");
       item.type = "button";
-      if (i < items.length - 1) item.className = "recognised";
+      if (i < items.length - 1) item.className = startsSomething(label) ? "recognised starts" : "recognised";
       const text = document.createElement("span");
       text.textContent = label;
       const shortcut = document.createElement("kbd");
@@ -515,12 +515,12 @@ export class Explorer {
         items.push(["Rename", "F2", () => this.rename(entry.path)], ["Delete", "Del", () => void this.delete(entry)]);
       }
     }
-    const extra = entry ? this.options.menu?.(entry) ?? [] : [];
+    const extra = uniqueLabels(entry ? this.options.menu?.(entry) ?? [] : []);
     const separator = document.createElement("hr");
     this.menu.replaceChildren(...extra.map(([label, key, run]) => {
       const item = document.createElement("button");
       item.type = "button";
-      item.className = "recognised";
+      item.className = startsSomething(label) ? "recognised starts" : "recognised";
       const text = document.createElement("span");
       text.textContent = label;
       const shortcut = document.createElement("kbd");

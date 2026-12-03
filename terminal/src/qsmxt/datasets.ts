@@ -7,7 +7,7 @@
  * magnitude image. Runs and subjects can be selected together (Ctrl/Shift-click) and run, or their
  * results viewed. The open entries and the tab are kept for the session.
  */
-import { popupMenu } from "./runhead.ts";
+import { popupMenu, type MenuEntry } from "./runhead.ts";
 import { PipelinesSection, runMenu, type PipelinesHost } from "./pipelines.ts";
 import { customMasks, keyParts, runResults, type RunResult } from "./datamodel.ts";
 import type { DataCard, Guide } from "./guide.ts";
@@ -31,7 +31,7 @@ export interface DatasetsHost {
   /** Runs `line` in a job tab of its own. */
   command(line: string): void;
   tui(dir: string): void;
-  /** Saved pipelines (pipelines.ts): their section, and Run ▸. */
+  /** Saved pipelines (pipelines.ts): their section, and Run pipeline…. */
   pipelines: PipelinesHost;
   tuiRunning(): boolean;
 }
@@ -169,13 +169,13 @@ export class DatasetsView {
   }
 
   /** A dataset's actions: its card's, then the TUI, validating, its results. */
-  private actions(f: Found, card: DataCard, results?: Found): [string, () => void][] {
+  private actions(f: Found, card: DataCard, results?: Found): MenuEntry[] {
     const items: [string, () => void][] = card.actions.map((a) => [a.label, a.run]);
     if (f.kind === "bids") {
       const more = this.list.querySelector<HTMLElement>(`.datasets-more[aria-label="Actions on ${CSS.escape(f.path.replace(/^\/data\/?/, "") || "/data")}"]`);
-      items.unshift(["Run ▸…", () => this.runWith(more ?? this.list, f.path, [])]);
+      items.unshift(["Run pipeline…", () => this.runWith(more ?? this.list, f.path, [])]);
       if (!items.some(([l]) => /TUI/.test(l))) items.push(["Open in TUI", () => this.host.tui(f.path)]);
-      items.push(["Validate", () => this.host.command(`qsmxt validate ${quoteArg(f.path)}`)]);
+      if (!items.some(([l]) => l === "Validate")) items.push(["Validate", () => this.host.command(`qsmxt validate ${quoteArg(f.path)}`)]);
       if (results && !items.some(([l]) => /View results/.test(l))) items.push(["View results", () => this.host.viewResults(results.path)]);
     }
     return items;
@@ -243,7 +243,7 @@ export class DatasetsView {
     main.addEventListener("contextmenu", (event) => {
       event.preventDefault();
       const many = this.picked.has(id) && this.picked.size > 1;
-      popupMenu(main, many ? this.manyActions(main) : [[`Run QSM for ${pick.label}`, () => this.runQsm([pick])], ["Run ▸…", () => this.runWith(main, pick.bids, [pick.include])]]);
+      popupMenu(main, many ? this.manyActions(main) : [[`Run QSM for ${pick.label}`, () => this.runQsm([pick])], ["Run pipeline…", () => this.runWith(main, pick.bids, [pick.include])]]);
     });
     row.append(main);
     return row;
@@ -270,18 +270,18 @@ export class DatasetsView {
     for (const [bids, includes] of byDataset) this.host.command(`qsmxt run ${quoteArg(bids)} --include ${includes.map(quoteArg).join(" ")}`);
   }
 
-  /** Run ▸: the pipelines to run `bids` (its runs `includes`, or all) with. */
+  /** Run pipeline…: the pipelines to run `bids` (its runs `includes`, or all) with. */
   private runWith(anchor: HTMLElement, bids: string, includes: string[]): void {
     const found = this.host.recogniser.found.get(bids);
     const report = found?.kind === "bids" ? found.report : undefined;
-    runMenu(this.host.pipelines, anchor, bids, includes, report, this.host.tuiRunning());
+    runMenu(this.host.pipelines, anchor, bids, includes, report);
   }
 
-  /** Run ▸ for the selection: one dataset at a time (a menu runs one). */
+  /** Run pipeline… for the selection: one dataset at a time (a menu runs one). */
   private runPicked(anchor: HTMLElement): void {
     const picked = [...this.picked.values()];
     const datasets = new Set(picked.map((p) => p.bids));
-    if (datasets.size > 1) return this.host.pipelines.note("Choose runs of one dataset for Run ▸ (or Run QSM, which runs each dataset).", "info");
+    if (datasets.size > 1) return this.host.pipelines.note("Choose runs of one dataset for Run pipeline… (or Run QSM, which runs each dataset).", "info");
     this.runWith(anchor, picked[0].bids, picked.map((p) => p.include));
   }
 
@@ -289,7 +289,7 @@ export class DatasetsView {
     const picked = [...this.picked.values()];
     return [
       [`Run QSM for these ${picked.length}`, () => this.runQsm(picked)],
-      ["Run ▸…", () => this.runPicked(anchor)],
+      ["Run pipeline…", () => this.runPicked(anchor)],
       ["Clear the selection", () => { this.picked.clear(); this.render(); }],
     ];
   }
@@ -300,9 +300,9 @@ export class DatasetsView {
     const run = el("button", "datasets-bar-button", `Run QSM (${this.picked.size})`);
     run.type = "button";
     run.addEventListener("click", () => this.runQsm([...this.picked.values()]));
-    const runWith = el("button", "datasets-bar-button", "Run ▸");
+    const runWith = el("button", "datasets-bar-button", "Run pipeline…");
     runWith.type = "button";
-    runWith.title = "Run them with a saved pipeline, a built-in one or the TUI's settings";
+    runWith.title = "Run them with a custom pipeline, QSMxT's defaults or a toolbox pipeline";
     runWith.addEventListener("click", () => this.runPicked(runWith));
     const clear = el("button", "datasets-bar-button quiet", "Clear");
     clear.type = "button";

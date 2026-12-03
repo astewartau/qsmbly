@@ -1437,7 +1437,7 @@ const guide = new Guide({
 }, $("#banner"));
 
 // The sidebar's tabs: Files (the explorer) and Datasets (datasets.ts), kept for the session.
-/** What the saved pipelines' section and Run ▸ need (pipelines.ts). */
+/** What the saved pipelines' section and Run pipeline… need (pipelines.ts). */
 const pipelinesHost: PipelinesHost = {
   vfs, quiet,
   command: (line) => void command(line),

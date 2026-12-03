@@ -3,6 +3,7 @@
  * state, ‹ › and [ ]), and small menus (Download). In-page popovers, in the page's style.
  */
 import type { RunStatus } from "./runview.ts";
+import { startsSomething } from "../app/ui.ts";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
@@ -50,16 +51,28 @@ function place(pop: HTMLElement, anchor: HTMLElement, alignRight = false): void 
   pop.style.top = `${box.bottom + 4}px`;
 }
 
-/** A small menu of actions under `anchor`. */
-export function popupMenu(anchor: HTMLElement, items: [string, () => void][]): void {
+/**
+ * One entry of a menu: an action (`[label, run]`, with an optional title, and `disabled`), or a
+ * section's header (`[label, null]`).
+ */
+export type MenuEntry = [string, (() => void) | null, { title?: string; disabled?: boolean }?];
+
+/** A small menu of actions under `anchor`: actions that start something in the accent colour, no repeats. */
+export function popupMenu(anchor: HTMLElement, items: MenuEntry[]): void {
   document.querySelector(".layout-popup")?.remove();
   const menu = el("div", "context-menu layout-popup");
   menu.role = "menu";
   let close = () => {};
-  for (const [label, run] of items) {
-    const item = el("button", "", label);
+  for (const [label, run, opts] of dedupe(items)) {
+    if (run === null) {
+      menu.append(el("div", "menu-header", label));
+      continue;
+    }
+    const item = el("button", startsSomething(label) ? "starts" : "", label);
     item.type = "button";
     item.role = "menuitem";
+    if (opts?.title) item.title = opts.title;
+    if (opts?.disabled) item.disabled = true;
     item.addEventListener("click", () => {
       close();
       run();
@@ -68,7 +81,13 @@ export function popupMenu(anchor: HTMLElement, items: [string, () => void][]): v
   }
   place(menu, anchor, true);
   close = dismissible(menu, anchor, () => {});
-  menu.querySelector("button")?.focus();
+  menu.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+}
+
+/** The entries without a repeated action (headers kept). */
+function dedupe(items: MenuEntry[]): MenuEntry[] {
+  const seen = new Set<string>();
+  return items.filter(([label, run]) => run === null || (!seen.has(label) && !!seen.add(label)));
 }
 
 export interface SelectorHost {

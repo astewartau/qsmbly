@@ -192,6 +192,11 @@ pre {
 }
 .context-menu button:hover { background: #263449; }
 .context-menu kbd { color: var(--muted); font: 11px var(--mono); }
+/* Items that start something (a run, the TUI): the accent colour. */
+.context-menu button.starts, .context-menu button.starts span { color: #c4a7ff; }
+.context-menu .menu-header { padding: 6px 10px 2px; color: var(--muted); font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.context-menu button:disabled { opacity: 0.45; cursor: default; }
+.context-menu button:disabled:hover { background: none; }
 
 .tab-label.unsaved::after { content: " ●"; color: #f5c46b; }
 

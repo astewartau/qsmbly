@@ -2,12 +2,12 @@
  * Saved pipelines on the page: the library (`QSMXT_PIPELINES_DIR`, kept in /data/.qsmxt so it is
  * stored with the files), read from its folder as the TUI and `qsmxt pipelines` read it, and
  * changed through `qsmxt pipelines` itself. A Pipelines section (the Datasets tab) lists them with
- * Load in TUI, Rename, Duplicate, Export, Delete, and Import / Save the TUI's settings; Run ▸ runs
+ *  Load in TUI, Rename, Duplicate, Export, Delete, and Import / Save the TUI's settings; Run pipeline… runs
  * a dataset, or the subjects and runs chosen, with one of them (`--pipeline`), or a built-in, or
  * the TUI's settings, at once.
  */
 import { ask, askText } from "../app/ui.ts";
-import { popupMenu } from "./runhead.ts";
+import { popupMenu, type MenuEntry } from "./runhead.ts";
 import type { QuietResult, ValidateReport } from "./recognise.ts";
 import type { Vfs } from "./vfs.ts";
 
@@ -32,9 +32,14 @@ export interface SavedPipeline {
 
 /** The library's pipelines, from their files' `[saved_pipeline]` tables. */
 export function readLibrary(vfs: Vfs): SavedPipeline[] {
+  return readFolder(vfs, LIBRARY);
+}
+
+/** The pipelines in folder `dir`. */
+function readFolder(vfs: Vfs, dir: string): SavedPipeline[] {
   let entries: [string, unknown][] = [];
   try {
-    entries = vfs.list(LIBRARY);
+    entries = vfs.list(dir);
   } catch {
     return [];
   }
@@ -43,7 +48,7 @@ export function readLibrary(vfs: Vfs): SavedPipeline[] {
     if (!file.endsWith(".toml")) continue;
     let text = "";
     try {
-      text = new TextDecoder().decode(vfs.readFile(`${LIBRARY}/${file}`));
+      text = new TextDecoder().decode(vfs.readFile(`${dir}/${file}`));
     } catch {
       continue;
     }
@@ -208,25 +213,37 @@ export class PipelinesSection {
   }
 }
 
+/** A dataset's own pipelines (its code/qsmxt/pipelines/), as the library's are read. */
+export function readDatasetPipelines(vfs: Vfs, bids: string): SavedPipeline[] {
+  return readFolder(vfs, `${bids}/code/qsmxt/pipelines`);
+}
+
 /**
- * Run ▸: the pipelines to run `bids` with (its runs `includes`, or all): the library's, the
- * built-ins this dataset can run, and the TUI's settings. One goes at once.
+ * Run pipeline…: the pipelines to run `bids` (its runs `includes`, or all) with, in sections:
+ * the custom ones (the library's, and the dataset's tagged), QSMxT's defaults, and the toolbox
+ * pipelines this dataset can run (the others dimmed, with why). One goes at once.
  */
-export function runMenu(host: PipelinesHost, anchor: HTMLElement, bids: string, includes: string[], report?: ValidateReport, tuiRunning = false): void {
+export function runMenu(host: PipelinesHost, anchor: HTMLElement, bids: string, includes: string[], report?: ValidateReport): void {
   const include = includes.length ? ` --include ${includes.map(quoteArg).join(" ")}` : "";
   const run = (pipeline: string[]) => host.command(`qsmxt run ${quoteArg(bids)} ${pipeline.join(" ")}${include}`.replace(/\s+/g, " ").trim());
-  const items: [string, () => void][] = [["QSMxT defaults", () => run([])]];
-  for (const p of readLibrary(host.vfs)) items.push([p.name, () => run(["--pipeline", quoteArg(p.slug)])]);
-  const builtIns = new Map<string, string>();
-  for (const r of report?.runs ?? []) for (const p of r.pipelines) if (p.ok && p.name !== "QSMxT defaults") builtIns.set(p.id, p.name);
-  for (const [id, name] of builtIns) items.push([`${name} (built in)`, () => run(["--pipeline", quoteArg(id)])]);
-  if (tuiRunning) {
-    items.push(["The TUI's settings", () => void (async () => {
-      const path = `/tmp/qsmxt-import/tui-run-${Date.now().toString(36)}.toml`;
-      host.vfs.mkdirp("/tmp/qsmxt-import");
-      if (await host.saveTuiSettings(path)) run(["--config", quoteArg(path)]);
-      else host.note("The TUI did not write its settings.", "error");
-    })()]);
+  const items: MenuEntry[] = [];
+  const custom = [...readLibrary(host.vfs).map((p) => ({ p, tag: "" })), ...readDatasetPipelines(host.vfs, bids).map((p) => ({ p, tag: " · this dataset" }))];
+  if (custom.length) {
+    items.push(["Custom pipelines", null]);
+    for (const { p, tag } of custom) items.push([`Run ${p.name}${tag}`, () => run(["--pipeline", quoteArg(p.slug)]), { title: p.description }]);
+  }
+  items.push(["Defaults", null], ["Run QSMxT defaults", () => run([])]);
+  const builtIns = new Map<string, { name: string; ok: boolean; reason?: string }>();
+  for (const r of report?.runs ?? []) {
+    for (const p of r.pipelines) {
+      if (p.name === "QSMxT defaults") continue;
+      const was = builtIns.get(p.id);
+      builtIns.set(p.id, { name: p.name, ok: p.ok || !!was?.ok, reason: p.ok ? undefined : was?.reason ?? p.reason });
+    }
+  }
+  if (builtIns.size) {
+    items.push(["Toolbox pipelines", null]);
+    for (const [id, b] of builtIns) items.push([`Run ${b.name}`, () => run(["--pipeline", quoteArg(id)]), { disabled: !b.ok, title: b.ok ? undefined : b.reason }]);
   }
   popupMenu(anchor, items);
 }
