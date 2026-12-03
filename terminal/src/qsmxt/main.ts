@@ -1283,7 +1283,10 @@ dock.newTerminal = (group) => jobs.newShell({ referenceGroup: group, direction: 
 let tuiState: TuiState | undefined;
 const tuiStateElement = $("#tui-state");
 function showTuiState(state: TuiState | undefined): void {
+  // The Pipelines tab shows the TUI's draft and the pipeline it has open.
+  const pipelinesChanged = JSON.stringify([state?.draft, state?.pipeline_open]) !== JSON.stringify([tuiState?.draft, tuiState?.pipeline_open]);
   tuiState = state;
+  if (pipelinesChanged) setTimeout(() => pipelinesPanel.render(), 0);
   if (state && !tuiLinked) {
     // The TUI is up: say the page has a mask viewer, with what was waiting for it.
     tuiLinked = true;
@@ -1636,7 +1639,7 @@ const datasets = new DatasetsView({
 });
 $("#datasets-pane").append(datasets.element);
 // The Pipelines tab (pipelinespanel.ts).
-const pipelinesPanel = new PipelinesPanel({ ...pipelinesHost, found: () => [...recogniser.found.values()] });
+const pipelinesPanel = new PipelinesPanel({ ...pipelinesHost, found: () => [...recogniser.found.values()], tuiState: () => tuiState });
 $("#pipelines-pane").append(pipelinesPanel.element);
 datasetsSoon = () => { datasets.soon(); pipelinesPanel.render(); };
 function sideTab(which: "files" | "datasets" | "pipelines"): void {

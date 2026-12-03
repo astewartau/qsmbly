@@ -7,7 +7,7 @@ import DOMPurify from "dompurify";
 import { marked } from "marked";
 import type { RunState } from "./runview.ts";
 import type { Vfs } from "./vfs.ts";
-import { readResources, resourceChart } from "./resources.ts";
+import { peakBytes, readResources, resourceChart } from "./resources.ts";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
@@ -137,7 +137,7 @@ export function pipelineOverview(vfs: Vfs, state: RunState, openRun: (run: strin
     bar.style.width = `${Math.max(1, (100 * total) / longest)}%`;
     const track = el("span", "run-pipeline-run-track");
     track.append(bar);
-    const peak = state.peaks?.[r] ?? readResources(vfs, state.outputDir, r)?.samples.reduce((m, s) => Math.max(m, s.rss_bytes), 0);
+    const peak = state.peaks?.[r] ?? peakBytes(readResources(vfs, state.outputDir, r));
     row.append(el("span", "run-pipeline-run-name", label(r)), track, el("span", "run-pipeline-run-time", total ? seconds(total) : "–"),
       el("span", "run-pipeline-run-mem", peak ? `${(peak / 1e9).toFixed(1)} GB` : ""));
     row.addEventListener("click", () => openRun(r));
@@ -182,8 +182,10 @@ export function pipelinePanel(vfs: Vfs, state: RunState, run: string | undefined
     side.append(list);
   }
   side.append(el("h3", "", "Memory over time"));
-  const resources = run ? readResources(vfs, state.outputDir, run) : undefined;
-  if (resources?.samples.length) side.append(resourceChart(resources));
+  // One run's (the run shown, or the only one).
+  const which = run ?? (state.runs.length === 1 ? state.runs[0] : undefined);
+  const resources = which ? readResources(vfs, state.outputDir, which) : undefined;
+  if (resources && (resources.samples.length || resources.steps.length)) side.append(resourceChart(resources));
   else side.append(el("p", "muted", "No resource data for this run."));
   const graph = graphBox(vfs, state, run);
   panel.append(...(graph ? [graph] : []), side);

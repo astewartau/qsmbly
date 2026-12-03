@@ -109,6 +109,10 @@ export interface TuiState {
   bids_dir: string;
   output_dir: string;
   config_file: string;
+  /** The pipeline the form has open (TUIs with the Pipeline tab's own pipelines). */
+  pipeline_open?: { kind: "builtin"; id: string } | { kind: "draft" } | { kind: "saved"; slug: string; name: string; place: "library" | "dataset" } | null;
+  /** The untitled draft: what it started from. */
+  draft?: { from: string; from_name: string } | null;
 }
 
 /** The messages that put a BIDS directory in the TUI and show it there. */

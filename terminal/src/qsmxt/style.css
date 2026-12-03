@@ -601,6 +601,8 @@ dialog.choose .choose-list button { text-align: left; font: 12px var(--mono); }
 .pipelines-list .datasets-row { display: flex; align-items: center; }
 .pipelines-list .datasets-row-main { flex: 1; min-width: 0; }
 .pipelines-list .datasets-row.unavailable .datasets-row-main { opacity: 0.5; }
+.pipelines-list .datasets-row.draft .datasets-row-label { font-style: italic; }
+.pipelines-list .datasets-row.open .datasets-row-label::after { content: " ●"; color: #9d6bff; }
 .pipelines-summary { max-height: 45%; overflow: auto; padding: 8px 12px 10px; border-top: 1px solid var(--line); background: var(--panel); }
 .pipelines-summary[hidden] { display: none; }
 .pipelines-summary strong { display: block; margin-bottom: 4px; }

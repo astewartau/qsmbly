@@ -11,6 +11,7 @@ import { askText } from "../app/ui.ts";
 import { importPipeline, readDatasetPipelines, readLibrary, shortNames, type PipelinesHost, type SavedPipeline } from "./pipelines.ts";
 import { popupMenu, type MenuEntry } from "./runhead.ts";
 import type { Found } from "./recognise.ts";
+import type { TuiState } from "./tuilink.ts";
 import type { Vfs } from "./vfs.ts";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
@@ -33,12 +34,18 @@ interface Item {
   dataset?: string;
   /** Why no dataset here can run it (a toolbox pipeline). */
   unavailable?: string;
+  /** The TUI's untitled draft (not saved yet). */
+  draft?: boolean;
+  /** Open in the TUI now (saved as it is edited). */
+  open?: boolean;
 }
 
 export interface PipelinesPanelHost extends PipelinesHost {
   vfs: Vfs;
   /** What the page recognised in /data (the BIDS datasets and their reports). */
   found(): Found[];
+  /** What the running TUI has open, and its untitled draft; undefined when no TUI runs. */
+  tuiState(): TuiState | undefined;
 }
 
 export class PipelinesPanel {
@@ -66,8 +73,8 @@ export class PipelinesPanel {
     importButton.addEventListener("click", () => this.chooseFile());
     const newButton = el("button", "datasets-bar-button", "New pipeline…");
     newButton.type = "button";
-    newButton.title = "A new pipeline of your own, starting from one of these";
-    newButton.addEventListener("click", () => this.newPipeline(newButton));
+    newButton.title = "A new pipeline of your own, in the TUI: choose where it starts, then name it; it is saved as you edit it";
+    newButton.addEventListener("click", () => this.newPipeline());
     head.append(newButton, importButton);
     this.summary.hidden = true;
     this.element.append(head, this.input, this.list, this.summary);
@@ -116,7 +123,14 @@ export class PipelinesPanel {
     items.push({ arg: defaults?.id ?? "qsmxt", name: "QSMxT defaults", description: "QSMxT's own settings", kind: "default" });
     const custom: { p: SavedPipeline; dataset?: string }[] = readLibrary(this.host.vfs).map((p) => ({ p }));
     for (const f of this.bidsDatasets()) for (const p of readDatasetPipelines(this.host.vfs, f.path)) custom.push({ p, dataset: f.path });
-    for (const { p, dataset } of custom) items.push({ arg: p.slug, name: p.name, description: p.description, kind: "custom", dataset });
+    // The TUI's untitled draft first, then the saved ones (the one open in the TUI marked).
+    const tui = this.host.tuiState();
+    if (tui?.draft) items.push({ arg: "", name: "Untitled pipeline", description: `from ${tui.draft.from_name} · not saved yet`, kind: "custom", draft: true, open: tui.pipeline_open?.kind === "draft" });
+    const open = tui?.pipeline_open?.kind === "saved" ? tui.pipeline_open : undefined;
+    for (const { p, dataset } of custom) {
+      const isOpen = !!open && open.slug === p.slug && (open.place === "dataset") === !!dataset;
+      items.push({ arg: p.slug, name: p.name, description: isOpen ? "open in the TUI · saved as you edit it" : p.description, kind: "custom", dataset, open: isOpen });
+    }
     // Toolbox pipelines: those some dataset here can run, else why not.
     const reports = this.bidsDatasets().flatMap((f) => (f.kind === "bids" && f.report ? f.report.runs : []));
     for (const b of builtIns) {
@@ -148,7 +162,7 @@ export class PipelinesPanel {
 
   private row(item: Item): HTMLElement {
     const key = `${item.kind}:${item.dataset ?? ""}:${item.arg}`;
-    const row = el("div", `datasets-row${this.selected === key ? " picked" : ""}${item.unavailable ? " unavailable" : ""}`);
+    const row = el("div", `datasets-row${this.selected === key ? " picked" : ""}${item.unavailable ? " unavailable" : ""}${item.draft ? " draft" : ""}${item.open ? " open" : ""}`);
     const main = el("button", "datasets-row-main");
     main.type = "button";
     main.title = `${item.name}${item.unavailable ? `\n${item.unavailable}` : ""}\nClick: what it is · double-click: open in the TUI`;
@@ -172,12 +186,22 @@ export class PipelinesPanel {
   }
 
   private open(item: Item): void {
-    this.host.tui({ load_pipeline: item.arg, tab: "pipeline" });
+    this.host.tui(item.draft ? { tab: "pipeline" } : { load_pipeline: item.arg, tab: "pipeline" });
   }
 
   /** What a pipeline is: its description and the settings it changes from QSMxT's defaults. */
   private async showSummary(item: Item): Promise<void> {
     this.summary.hidden = false;
+    if (item.draft) {
+      const save = el("button", "datasets-bar-button", "Save as…");
+      save.type = "button";
+      save.addEventListener("click", () => this.actions(item, save)[0][1]?.());
+      const discard = el("button", "datasets-bar-button quiet", "Discard…");
+      discard.type = "button";
+      discard.addEventListener("click", () => this.actions(item, discard)[2][1]?.());
+      this.summary.replaceChildren(el("strong", "", item.name), el("p", "muted", `The TUI's settings, changed ${item.description}. Save it to keep it as a pipeline of your own.`), save, discard);
+      return;
+    }
     this.summary.replaceChildren(el("strong", "", item.name), el("p", "muted", "Reading it…"));
     const args = ["pipelines", "show", item.arg, ...(item.dataset ? ["--bids", item.dataset] : [])];
     const r = await this.host.quiet(args);
@@ -206,6 +230,19 @@ export class PipelinesPanel {
 
   private actions(item: Item, anchor: HTMLElement): MenuEntry[] {
     const h = this.host;
+    if (item.draft) {
+      return [
+        ["Save as…", () => void (async () => {
+          const name = await askText("Save the untitled pipeline as:", "");
+          if (name) h.tui({ save_draft: name });
+        })()],
+        ["Open in TUI", () => h.tui({ tab: "pipeline" })],
+        ["Discard…", () => void (async () => {
+          const { ask } = await import("../app/ui.ts");
+          if (await ask("Discard the untitled pipeline? Its settings go; the TUI goes back to the pipeline it started from.", { confirm: "Discard", danger: true })) h.tui({ discard_draft: true });
+        })(), { danger: true }],
+      ];
+    }
     const bids = (item.dataset ? ["--bids", quoteArg(item.dataset)] : []).join(" ");
     const done = () => h.changed();
     const datasets = this.bidsDatasets();
@@ -255,24 +292,9 @@ export class PipelinesPanel {
     return items;
   }
 
-  /** New pipeline…: a start to choose, then a name; it opens in the TUI. */
-  private newPipeline(anchor: HTMLElement): void {
-    const starts = this.items().filter((i) => !i.unavailable);
-    const pick = (item: Item) => void (async () => {
-      const name = await askText(`A new pipeline from “${item.name}”, named:`, "");
-      if (!name) return;
-      const r = await this.host.quiet(["pipelines", "copy", item.arg, name, ...(item.dataset ? ["--bids", item.dataset] : [])]);
-      if (r.code !== 0) return this.host.note((r.stderr || r.stdout).trim().split("\n").pop() ?? "That did not work", "error");
-      this.host.changed();
-      this.host.tui({ load_pipeline: name, tab: "pipeline" });
-      this.host.note(`“${name}” is in your pipelines and open in the TUI. Save it from there as you change it.`, "info");
-    })();
-    const entries: MenuEntry[] = [["Start from", null]];
-    for (const [kind, title] of [["default", "Defaults"], ["custom", "Custom pipelines"], ["toolbox", "Toolbox pipelines"]] as const) {
-      const these = starts.filter((i) => i.kind === kind);
-      if (!these.length) continue;
-      entries.push([title, null], ...these.map((i): MenuEntry => [i.name, () => pick(i)]));
-    }
-    popupMenu(anchor, entries);
+  /** New pipeline…: the TUI's own (its starting points, then a name; it opens there, saved as
+   * it is edited). */
+  private newPipeline(): void {
+    this.host.tui({ new_pipeline: true });
   }
 }
