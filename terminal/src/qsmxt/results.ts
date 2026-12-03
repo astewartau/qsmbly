@@ -1,0 +1,63 @@
+/**
+ * A QSMxT derivatives folder (`…/derivatives/qsmxt`) read back from disk as the run view's state
+ * (runview.ts), so a dataset's results can be looked at as a run's are, after a reload too. Each run
+ * QSMxT finished left `workflow/<sub>/…/.pipeline_state.json` (each step's outputs, in order) and
+ * `<prefix>_runrecord.json` (the steps' names); the outputs' names and kinds follow from their
+ * BIDS file names, as `qsmxt run` names them in its events.
+ */
+import type { Output, RunState } from "./runview.ts";
+import { describe } from "./outputs.ts";
+import type { Vfs } from "./vfs.ts";
+
+interface PipelineState {
+  run_key?: string;
+  status?: string;
+  completed_steps?: Record<string, { outputs?: string[] }>;
+}
+
+interface RunRecord {
+  steps?: { id: string; label: string; state: string }[];
+}
+
+
+function json<T>(vfs: Vfs, path: string): T | undefined {
+  try {
+    return JSON.parse(new TextDecoder().decode(vfs.readFile(path))) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The runs QSMxT finished in `deriv`, as one run view's state; undefined when there are none. */
+export function resultsFromDisk(vfs: Vfs, deriv: string): RunState | undefined {
+  const states = [...vfs.walk(`${deriv}/workflow`)].map(([path]) => path).filter((p) => p.endsWith("/.pipeline_state.json")).sort();
+  const state: RunState = { bidsDir: deriv.replace(/\/derivatives\/qsmxt$/, ""), outputDir: deriv, runs: [], steps: [], outputs: [], warnings: [] };
+  for (const file of states) {
+    const ps = json<PipelineState>(vfs, file);
+    if (!ps?.completed_steps || !ps.run_key) continue;
+    const dir = file.slice(0, file.lastIndexOf("/"));
+    const recordName = vfs.list(dir).map(([name]) => name).find((name) => name.endsWith("_runrecord.json"));
+    const recordPath = recordName ? `${dir}/${recordName}` : undefined;
+    const record = recordPath ? json<RunRecord>(vfs, recordPath) : undefined;
+    const run = ps.run_key;
+    state.runs.push(run);
+    // A run whose steps did not all run (it failed, or was stopped) is not complete.
+    if (ps.status !== "complete") (state.done ??= {})[run] = { ok: false, error: "it did not finish: see its log in the workflow folder" };
+    const order = record?.steps?.filter((s) => s.state !== "skipped") ?? Object.keys(ps.completed_steps).map((id) => ({ id, label: id, state: "computed" }));
+    for (const step of order) {
+      const done = ps.completed_steps[step.id];
+      const seconds = json<{ duration_secs?: number }>(vfs, `${dir}/${step.id}/provenance.json`)?.duration_secs;
+      state.steps.push({ run, step: step.id, label: step.label, started: 0, seconds: seconds ?? 0, cached: !done && step.state !== "computed" });
+      for (const path of done?.outputs ?? []) {
+        if (!vfs.exists(path)) continue;
+        const what = describe(path, step.id);
+        const output: Output = { run, step: step.id, path, ...what, published: !path.includes("/workflow/") };
+        state.outputs.push(output);
+      }
+    }
+  }
+  if (!state.runs.length) return undefined;
+  const methods = `${deriv}/methods.md`;
+  state.finished = { ok: true, seconds: state.steps.reduce((n, s) => n + (s.seconds ?? 0), 0), methods: vfs.exists(methods) ? methods : undefined };
+  return state;
+}

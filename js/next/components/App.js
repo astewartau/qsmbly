@@ -130,6 +130,7 @@ function Header({ session, store, providers, workspace }) {
         <button type="button" class="btn" ref=${exportButton} aria-expanded=${exporting} aria-haspopup="dialog"
           data-testid="export-button" onClick=${() => (exporting ? closeExport() : setExporting(true))}>Export</button>
         <a class="btn" href="index.html#app">Current interface</a>
+        <a class="btn" href="terminal/" title="QSMxT's command line and TUI in this browser, with files, viewers and results">QSMxT terminal</a>
       </span>
       ${exporting && html`<${ExportPanel} session=${session} store=${store} providers=${providers} engine=${workspace.engine}
         versions=${versions} onClose=${closeExport} />`}

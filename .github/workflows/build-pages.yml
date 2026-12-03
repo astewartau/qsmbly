@@ -84,6 +84,30 @@ jobs:
       - name: Build WASM (threaded base + DL bundles; runs generate-defaults, copies to wasm/)
         run: ./build.sh --simd
 
+      # The QSMxT terminal page (terminal/): qsmxt itself built for the browser
+      # (wasm32-wasip1-threads, SIMD, deep learning) from the QSMxT commit in terminal/qsmxt-rev,
+      # then the page. Its toolchain comes from QSMxT's rust-toolchain.toml.
+      - name: Check out QSMxT for the terminal page
+        uses: actions/checkout@v4
+        with:
+          repository: QSMxT/QSMxT
+          path: qsmxt-src
+          fetch-depth: 0
+
+      - name: Build qsmxt.wasm and the terminal page
+        run: |
+          rev="$(tr -d '[:space:]' < terminal/qsmxt-rev)"
+          git -C qsmxt-src checkout --quiet "$rev"
+          cd qsmxt-src
+          rustup show active-toolchain >/dev/null 2>&1 || rustup toolchain install
+          rustup target add wasm32-wasip1-threads
+          cargo build --release --target wasm32-wasip1-threads --features qsm-core/simd
+          cd ../terminal
+          npm ci --no-audit --no-fund
+          mkdir -p public/qsmxt
+          node scripts/strip-wasm.mjs ../qsmxt-src/target/wasm32-wasip1-threads/release/qsmxt.wasm public/qsmxt/qsmxt.wasm
+          npm run build
+
       - name: Upload WASM to release
         if: inputs.release-tag != ''
         env:
@@ -130,6 +154,9 @@ jobs:
           # (wasm threads) works on GitHub Pages, which can't set those headers. Loaded
           # relatively by index.html, so under a subtree it registers with that scope.
           cp coi-serviceworker.js deploy/
+
+          # The QSMxT terminal page, in its own folder (its service worker's scope).
+          cp -r terminal/dist deploy/terminal
 
       - name: Publish to the Pages branch
         env:

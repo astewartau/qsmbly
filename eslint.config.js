@@ -16,6 +16,8 @@ export default [
       'vendor/**',
       'test-results/**',
       'playwright-report/**',
+      // The QSMxT terminal page: TypeScript, checked by its own tsc (terminal/package.json).
+      'terminal/**',
     ],
   },
   js.configs.recommended,
