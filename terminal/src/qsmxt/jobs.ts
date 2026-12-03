@@ -12,7 +12,7 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { fitWhole, terminalOptions, whenFontReady } from "./termstyle.ts";
-import { toast, toastChoice } from "../app/ui.ts";
+import { toast } from "../app/ui.ts";
 import type { View } from "../app/viewers.ts";
 import type { Dock, PanelSpec } from "./dock.ts";
 import type { WasiProcess } from "./process.ts";
@@ -189,11 +189,15 @@ export class Jobs {
   }
 }
 
-/** Asks inline whether to stop `what` and close its tab. */
-async function stopAndClose(what: string, stop: () => void): Promise<boolean> {
-  const answer = await toastChoice(`${what} is still running. Stop it and close the tab?`, [{ label: "Stop and close", value: "stop" as const }]);
-  if (answer !== "stop") return false;
+/**
+ * Closing a tab stops what runs in it at once. A QSM run stopped that way says so, with Re-run
+ * (`rerun`), rather than asking first.
+ */
+export function stopAndClose(where: string, line: string | undefined, stop: () => void, rerun: (line: string) => void): boolean {
   stop();
+  if (line && /(^|\s)qsmxt\s+run\b/.test(line)) {
+    toast(`Stopped the run in ${where}`, "info", { label: "Re-run", run: () => rerun(line) });
+  }
   return true;
 }
 
@@ -377,7 +381,7 @@ class JobTab extends TermView {
 
   async confirmClose(): Promise<boolean> {
     if (this.state !== "running" && this.state !== "queued") return true;
-    return stopAndClose(`"${this.title}"`, () => this.stop());
+    return stopAndClose(`"${this.title}"`, this.line, () => this.stop(), (line) => void this.jobs.run(line));
   }
 
   private async close(): Promise<void> {
@@ -457,7 +461,7 @@ class ShellTab extends TermView {
 
   async confirmClose(): Promise<boolean> {
     if (!this.shell.busy) return true;
-    return stopAndClose(`"${this.shell.current || "A command"}"`, () => this.shell.stop());
+    return stopAndClose("the shell tab", this.shell.current, () => this.shell.stop(), (line) => void this.jobs.run(line));
   }
 
   dispose(): void {

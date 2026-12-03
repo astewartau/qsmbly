@@ -28,6 +28,7 @@ import { LinkedFolders, linkingSupported } from "./linked.ts";
 import type { CustomMaskHost } from "./custommasks.ts";
 import { downloadZip as zipDownload, type ZipItem } from "./download.ts";
 import { LIBRARY, saveTuiAsPipeline, type PipelinesHost } from "./pipelines.ts";
+import { stopAndClose } from "./jobs.ts";
 import { QcGrid } from "./qcgrid.ts";
 import { QuietServer } from "./quietserver.ts";
 import { DatasetsView } from "./datasets.ts";
@@ -630,14 +631,10 @@ function refit(): void {
 dock.define({
   id: "terminal", title: "Terminal", tooltip: "Terminal: the qsmxt CLI and TUI", persistent: true,
   view: { element: $("#terminal-box"), shown: refit, focus: () => terminal.focus() },
-  // Closing it while something runs there asks first (inline); an idle shell just closes.
+  // Closing it stops what runs there at once (a QSM run says so, with Re-run).
   confirmClose: async () => {
     if (!shell.busy) return true;
-    const what = shell.tuiRunning ? "The TUI" : `"${shell.current || "A command"}"`;
-    const answer = await toastChoice(`${what} is still running in the terminal. Stop it and close the terminal?`, [{ label: "Stop and close", value: "stop" as const }]);
-    if (answer !== "stop") return false;
-    shell.stop();
-    return true;
+    return stopAndClose("the Terminal", shell.current, () => shell.stop(), (line) => void command(line));
   },
 });
 dock.restore(() => dock.reopen("terminal"));
