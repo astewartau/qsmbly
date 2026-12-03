@@ -37,6 +37,8 @@ export interface GuideHost {
   createBids(from: "nifti" | "dicom", inputs: string[], target: string): void;
   /** Run pipeline…: the pipelines menu for `bids`, at `anchor` (pipelines.ts). */
   runPipeline?(bids: string, anchor?: HTMLElement): void;
+  /** View dataset: its runs' inputs (datasetview.ts), or one run's. */
+  viewDataset?(bids: string, run?: string): void;
   /** Runs `runs` of a run again, with the same settings (main.ts). */
   rerun?(state: RunState, runs: string[]): void;
   /** Deletes a recognised dataset or results folder, asking first (main.ts). */
@@ -197,6 +199,7 @@ export class Guide {
     return [
       ["Open in TUI", "", () => h.tui(abs)],
       ...(h.runPipeline ? [["Run pipeline…", "", () => h.runPipeline?.(abs, document.querySelector<HTMLElement>(`#tree [data-path="${CSS.escape(entry.path)}"]`) ?? undefined)] as MenuItem] : []),
+      ...(found.report?.runs.length && h.viewDataset ? [["View dataset", "", () => h.viewDataset?.(abs)] as MenuItem] : []),
       ["Validation report", "", () => void h.command(`qsmxt validate ${quote(abs)}`)],
       ["Generate config", "", () => void this.init(abs)],
     ];
@@ -261,6 +264,7 @@ export class Guide {
       const actions: CardAction[] = [
         { label: this.tuiState?.bids_dir === f.path ? "Back to the TUI" : "Open in TUI", run: () => h.tui(f.path), primary: true },
         ...(f.status !== "failed" && h.runPipeline ? [{ label: "Run pipeline…", run: (anchor?: HTMLElement) => h.runPipeline?.(f.path, anchor) }] : []),
+        ...(f.report?.runs.length && h.viewDataset ? [{ label: "View dataset", run: () => h.viewDataset?.(f.path) }] : []),
         { label: "Validation report", run: report, menuOnly: true },
         ...remove,
       ];

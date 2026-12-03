@@ -283,32 +283,14 @@ export class QcGrid implements View {
     const canvas = tile.querySelector<HTMLCanvasElement>("canvas");
     const chi = await this.volume(this.shownOutput(run)?.path);
     if (!canvas || !chi) return;
-    const { plane, fraction, min, max, outline } = this.settings;
+    const { plane, fraction, outline } = this.settings;
     const maskVolume = await this.volume(this.brainMask(run)?.path);
     const mask = maskVolume && maskVolume.dims.join() === chi.dims.join() ? maskVolume : undefined;
-    const extent = mask && maskExtent(mask);
-    // The slice: the mask's centre (else the middle), moved by the slider through the volume.
-    const axis = axisOf(plane);
-    const n = chi.dims[axis];
-    const centre = extent ? extent.centre[axis] : (n - 1) / 2;
-    const index = Math.round(centre + (fraction - 0.5) * n);
-    const s = sliceAt(chi, plane, index);
-    // The crop: the mask's box (5% margin), else the whole slice.
-    let [c0, r0, c1, r1] = [0, 0, s.width - 1, s.height - 1];
-    if (extent) {
-      const [a, b] = [s.place(extent.min), s.place(extent.max)];
-      [c0, c1] = [Math.min(a[0], b[0]), Math.max(a[0], b[0])];
-      [r0, r1] = [Math.min(a[1], b[1]), Math.max(a[1], b[1])];
-      const mc = Math.round((c1 - c0 + 1) * 0.05);
-      const mr = Math.round((r1 - r0 + 1) * 0.05);
-      [c0, c1, r0, r1] = [Math.max(0, c0 - mc), Math.min(s.width - 1, c1 + mc), Math.max(0, r0 - mr), Math.min(s.height - 1, r1 + mr)];
-    }
+    const tile_ = tileSlice(chi, mask, plane, fraction);
     if (this.autoWindow) {
-      // The first tile drawn sets the window for all: its 2nd to 98th percentile.
-      const v = Array.from(s.values).filter((x) => Number.isFinite(x) && x !== 0).sort((a, b) => a - b);
-      if (v.length) {
-        this.settings.min = v[Math.floor(v.length * 0.02)];
-        this.settings.max = v[Math.floor(v.length * 0.98)];
+      const w = percentileWindow(tile_.slice.values);
+      if (w) {
+        [this.settings.min, this.settings.max] = w;
         this.autoWindow = false;
         this.updateWindowInputs();
         this.save();
@@ -317,44 +299,95 @@ export class QcGrid implements View {
         return;
       }
     }
-    const image = new ImageData(s.width, s.height);
-    const span = this.settings.max - this.settings.min || 1;
-    for (let i = 0; i < s.values.length; i++) {
-      const g = Math.max(0, Math.min(255, Math.round(((s.values[i] - this.settings.min) / span) * 255)));
-      image.data[4 * i] = image.data[4 * i + 1] = image.data[4 * i + 2] = g;
-      image.data[4 * i + 3] = 255;
-    }
-    if (outline && mask) {
-      const edge = outerEdge(sliceAt(mask, plane, index).values, s.width, s.height);
-      for (let i = 0; i < edge.length; i++) {
-        if (!edge[i]) continue;
-        // 1 px, a little transparent over the image.
-        image.data[4 * i] = Math.round(image.data[4 * i] * 0.35 + 255 * 0.65);
-        image.data[4 * i + 1] = Math.round(image.data[4 * i + 1] * 0.35 + 107 * 0.65);
-        image.data[4 * i + 2] = Math.round(image.data[4 * i + 2] * 0.35 + 107 * 0.65);
-      }
-    }
-    const scratch = document.createElement("canvas");
-    scratch.width = s.width;
-    scratch.height = s.height;
-    scratch.getContext("2d")!.putImageData(image, 0, 0);
-    // Fitted in a square tile, its voxels' aspect kept, centred on black.
-    const size = TILE;
-    canvas.width = canvas.height = size;
-    const cropW = c1 - c0 + 1;
-    const cropH = r1 - r0 + 1;
-    const scale = Math.min(size / cropW, size / (cropH * s.aspect));
-    const w = cropW * scale;
-    const h = cropH * s.aspect * scale;
-    const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, size, size);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(scratch, c0, r0, cropW, cropH, (size - w) / 2, (size - h) / 2, w, h);
+    paintTile(canvas, tile_, this.settings.min, this.settings.max, outline && mask ? sliceAt(mask, plane, tile_.index).values : undefined);
   }
 
   dispose(): void {
     this.observer.disconnect();
     this.volumes.clear();
   }
+}
+
+/** A tile's slice of `image`: across `plane` at the mask's centre (else the middle) moved by
+ * `fraction` through the volume, and its crop (the mask's box with a 5% margin, else all). */
+export function tileSlice(image: Volume, mask: Volume | undefined, plane: Plane, fraction: number) {
+  const extent = mask && maskExtent(mask);
+  const axis = axisOf(plane);
+  const n = image.dims[axis];
+  const centre = extent ? extent.centre[axis] : (n - 1) / 2;
+  const index = Math.max(0, Math.min(n - 1, Math.round(centre + (fraction - 0.5) * n)));
+  const s = sliceAt(image, plane, index);
+  let [c0, r0, c1, r1] = [0, 0, s.width - 1, s.height - 1];
+  if (extent) {
+    const [a, b] = [s.place(extent.min), s.place(extent.max)];
+    [c0, c1] = [Math.min(a[0], b[0]), Math.max(a[0], b[0])];
+    [r0, r1] = [Math.min(a[1], b[1]), Math.max(a[1], b[1])];
+    const mc = Math.round((c1 - c0 + 1) * 0.05);
+    const mr = Math.round((r1 - r0 + 1) * 0.05);
+    [c0, c1, r0, r1] = [Math.max(0, c0 - mc), Math.min(s.width - 1, c1 + mc), Math.max(0, r0 - mr), Math.min(s.height - 1, r1 + mr)];
+  }
+  return { slice: s, index, crop: [c0, r0, c1, r1] as [number, number, number, number] };
+}
+
+/** A slice's 2nd to 98th percentile (its nonzero values), for a window. */
+export function percentileWindow(values: Float32Array): [number, number] | undefined {
+  const v = Array.from(values).filter((x) => Number.isFinite(x) && x !== 0).sort((a, b) => a - b);
+  return v.length ? [v[Math.floor(v.length * 0.02)], v[Math.floor(v.length * 0.98)]] : undefined;
+}
+
+/** Draws a tile: its crop fitted in a square (the voxels' aspect kept) on black, `edge` (a
+ * mask's slice) as a thin outline over it. */
+export function paintTile(canvas: HTMLCanvasElement, t: ReturnType<typeof tileSlice>, min: number, max: number, edgeOf?: Float32Array): void {
+  const s = t.slice;
+  const [c0, r0, c1, r1] = t.crop;
+  const image = new ImageData(s.width, s.height);
+  const span = max - min || 1;
+  for (let i = 0; i < s.values.length; i++) {
+    const g = Math.max(0, Math.min(255, Math.round(((s.values[i] - min) / span) * 255)));
+    image.data[4 * i] = image.data[4 * i + 1] = image.data[4 * i + 2] = g;
+    image.data[4 * i + 3] = 255;
+  }
+  if (edgeOf) {
+    const edge = outerEdge(edgeOf, s.width, s.height);
+    for (let i = 0; i < edge.length; i++) {
+      if (!edge[i]) continue;
+      // 1 px, a little transparent over the image.
+      image.data[4 * i] = Math.round(image.data[4 * i] * 0.35 + 255 * 0.65);
+      image.data[4 * i + 1] = Math.round(image.data[4 * i + 1] * 0.35 + 107 * 0.65);
+      image.data[4 * i + 2] = Math.round(image.data[4 * i + 2] * 0.35 + 107 * 0.65);
+    }
+  }
+  const scratch = document.createElement("canvas");
+  scratch.width = s.width;
+  scratch.height = s.height;
+  scratch.getContext("2d")!.putImageData(image, 0, 0);
+  const size = TILE;
+  canvas.width = canvas.height = size;
+  const cropW = c1 - c0 + 1;
+  const cropH = r1 - r0 + 1;
+  const scale = Math.min(size / cropW, size / (cropH * s.aspect));
+  const w = cropW * scale;
+  const h = cropH * s.aspect * scale;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, size, size);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(scratch, c0, r0, cropW, cropH, (size - w) / 2, (size - h) / 2, w, h);
+}
+
+/** The plane and slice the grids share (results and dataset), kept between sessions. */
+export function sharedPlace(): { plane: Plane; fraction: number } {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as { plane?: Plane; fraction?: number } | null;
+    return { plane: saved?.plane ?? "axial", fraction: saved?.fraction ?? 0.5 };
+  } catch {
+    return { plane: "axial", fraction: 0.5 };
+  }
+}
+
+export function saveSharedPlace(plane: Plane, fraction: number): void {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}") as object;
+    localStorage.setItem(KEY, JSON.stringify({ ...saved, plane, fraction }));
+  } catch {}
 }

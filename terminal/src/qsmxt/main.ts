@@ -34,6 +34,7 @@ import { PipelinesPanel } from "./pipelinespanel.ts";
 import { sampleProcess } from "./resources.ts";
 import { QuietServer } from "./quietserver.ts";
 import { DatasetsView } from "./datasets.ts";
+import { DatasetView } from "./datasetview.ts";
 import { TuiPreviewView, type TuiPreview } from "./tuipreview.ts";
 import { Shell, words } from "./shell.ts";
 import { fitWhole, tokens, terminalOptions, useWebgl, whenFontReady } from "./termstyle.ts";
@@ -361,8 +362,26 @@ function resultsHost(): Omit<RunViewHost, "changed"> {
     note: (text) => toast(text, "info"),
     rerun: (state, runs) => rerunRuns(state, runs),
     masks: customMaskHost(),
+    viewInputs: (bids, run) => viewDataset(bids, run),
   };
 }
+
+/** View dataset (datasetview.ts): a BIDS dataset's inputs, on run `run` when given. */
+function viewDataset(bids: string, run?: string): void {
+  const id = `dataset:${bids}`;
+  const open = openDatasets.get(bids)?.deref();
+  if (open && dock.has(id)) {
+    dock.focus(id);
+    if (run) open.selectRun(run);
+    return;
+  }
+  const found = recogniser.found.get(bids);
+  if (found?.kind !== "bids" || !found.report) return toast(`${bids.replace(/^\/data\/?/, "")} has not been checked as a BIDS dataset yet.`, "info");
+  const view = new DatasetView({ vfs, viewResults: (deriv, r) => viewResults(deriv, r), openFile: (path) => openFile(path) }, bids, found.report, run);
+  openDatasets.set(bids, new WeakRef(view));
+  openView(id, `Dataset · ${bids.replace(/^\/data\/?/, "")}`, view, bids);
+}
+const openDatasets = new Map<string, WeakRef<DatasetView>>();
 
 /**
  * Runs `runs` again with the settings the results were made with (the derivatives folder's
@@ -1505,6 +1524,7 @@ const guide = new Guide({
   },
   deleteData: (path) => void deleteData(path),
   rerun: (state, runs) => rerunRuns(state, runs),
+  viewDataset: (bids, run) => viewDataset(bids, run),
 });
 
 /** The bytes under `path` (from the files' sizes; nothing is read). */
@@ -1551,7 +1571,7 @@ async function deleteData(path: string): Promise<void> {
   if (!await ask(message, { confirm: linkedName ? "Remove from QSMxT" : "Delete", danger: true })) return;
   if (linkedName) await linked.unlink(linkedName);
   for (const id of dock.ids()) {
-    const rest = id.replace(/^(results|run|grid):/, "");
+    const rest = id.replace(/^(results|run|grid|dataset):/, "");
     if (rest === path || rest.startsWith(`${path}/`) || (id === MASK_PANEL && inside(tuiState?.bids_dir))) dock.close(id);
   }
   try {
@@ -1589,6 +1609,7 @@ const datasets = new DatasetsView({
   openFile: (path) => openFile(path),
   command: (line) => void command(line),
   tui,
+  viewDataset: (bids, run) => viewDataset(bids, run),
 });
 $("#datasets-pane").append(datasets.element);
 // The Pipelines tab (pipelinespanel.ts).
@@ -1884,7 +1905,7 @@ storeClear.addEventListener("click", async () => {
     { confirm: "Clear stored files", danger: true });
   if (!sure) return;
   // The tabs showing those files go too (their views would read files that are gone).
-  for (const id of dock.ids()) if (id.startsWith("/data/") || id.startsWith("results:") || id.startsWith("run:") || id === MASK_PANEL) dock.close(id);
+  for (const id of dock.ids()) if (id.startsWith("/data/") || id.startsWith("results:") || id.startsWith("run:") || id.startsWith("dataset:") || id === MASK_PANEL) dock.close(id);
   linked.disconnectAll();
   await store.clear();
   for (const [name] of vfs.list("/data")) vfs.remove(`/data/${name}`);

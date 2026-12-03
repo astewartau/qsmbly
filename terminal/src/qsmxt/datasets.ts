@@ -34,6 +34,8 @@ export interface DatasetsHost {
   /** Saved pipelines (pipelines.ts): their section, and Run pipeline…. */
   pipelines: PipelinesHost;
   tuiRunning(): boolean;
+  /** View dataset (datasetview.ts): its runs' inputs, or run `run`'s. */
+  viewDataset?(bids: string, run?: string): void;
 }
 
 type Filter = "all" | "none" | "failed" | "mask";
@@ -150,7 +152,8 @@ export class DatasetsView {
     const name = el("button", "datasets-name", f.path.replace(/^\/data\/?/, "") || "/data");
     name.type = "button";
     name.title = f.path;
-    name.addEventListener("click", () => (expandable ? this.toggle(f.path) : card.actions[0]?.run()));
+    // A dataset's name opens View dataset (its arrow opens its runs here); others, their first action.
+    name.addEventListener("click", () => (f.kind === "bids" && f.report?.runs.length && this.host.viewDataset ? this.host.viewDataset(f.path) : expandable ? this.toggle(f.path) : card.actions[0]?.run()));
     const kind = el("span", "datasets-kind", KIND[f.kind] ?? f.kind);
     const more = el("button", "datasets-more", "⋯");
     more.type = "button";
@@ -238,7 +241,9 @@ export class DatasetsView {
     main.addEventListener("contextmenu", (event) => {
       event.preventDefault();
       const many = this.picked.has(id) && this.picked.size > 1;
-      popupMenu(main, many ? this.manyActions(main) : [[`Run QSM for ${pick.label}`, () => this.runQsm([pick])], ["Run pipeline…", () => this.runWith(main, pick.bids, [pick.include])]]);
+      const one = !pick.include.includes("*");
+      popupMenu(main, many ? this.manyActions(main) : [[`Run QSM for ${pick.label}`, () => this.runQsm([pick])], ["Run pipeline…", () => this.runWith(main, pick.bids, [pick.include])],
+        ...(one && this.host.viewDataset ? [["View inputs", () => this.host.viewDataset?.(pick.bids, pick.include)] as MenuEntry] : [])]);
     });
     row.append(main);
     return row;

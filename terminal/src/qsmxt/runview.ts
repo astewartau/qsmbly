@@ -109,6 +109,8 @@ export interface RunViewHost {
   rerun?(state: RunState, runs: string[]): void;
   /** What the custom masks' list needs (custommasks.ts). */
   masks?: CustomMaskHost;
+  /** View dataset on run `run`'s inputs. */
+  viewInputs?(bids: string, run: string): void;
 }
 
 /**
@@ -467,6 +469,13 @@ export class RunView implements View {
       again.title = `Run ${failedRuns.map(runLabel).join(", ")} again, with the same settings`;
       again.addEventListener("click", () => this.host.rerun?.(s, failedRuns));
       parts.push(again);
+    }
+    if (this.host.viewInputs && run && this.mode !== "grid") {
+      const inputs = el("button", "run-head-button", "Inputs for this run");
+      inputs.type = "button";
+      inputs.title = "This run's magnitude, phase and sidecar (View dataset)";
+      inputs.addEventListener("click", () => this.host.viewInputs?.(s.bidsDir, run));
+      parts.push(inputs);
     }
     if (this.maskButton) {
       this.maskButton.render();
