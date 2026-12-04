@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { phantomFiles, niftiFloat32 } from './phantom.js';
 import { dicomSeries } from './dicom.js';
+import { closeOffers } from './rec-helpers.js';
 
 /** Collect uncaught page errors and console errors, minus noise that is not ours. */
 function watchErrors(page) {
@@ -126,6 +127,8 @@ test.describe('runs in next.html', () => {
       await loader.review();
       session.setAll([['pipeline.do_chi_separation', true], ['separation.custom_qsm_tool', 'qsmbly'], ['pipeline.do_qsm', false]]);
     }, chi);
+    // Left as they are, the outputs χ-separation needs are turned on by the run itself.
+    await closeOffers(page);
     await expect(page.getByTestId('run-button')).toHaveText('Run');
     await page.getByTestId('run-button').click();
     await expect.poll(() => status(page), { timeout: 2 * 60_000 }).toBe('failed');

@@ -362,7 +362,7 @@ export function startingPicks(modal) {
  * @param {object} options
  * @param {Session} options.session
  * @param {{
- *   applyRecommendation: (config: any, rule: string, pick?: unknown) => Promise<any>,
+ *   applyRecommendation: (config: any, rule: string, pick: unknown, facts: any, scan?: boolean) => Promise<any>,
  *   dismissRecommendation: (config: any, rule: string, facts: any, scan?: boolean) => Promise<any>,
  *   pruneDismissals: (config: any, facts: any, scan?: boolean) => Promise<any>,
  *   chosenMethods: (config: any, facts: any, scan?: boolean) => Promise<Trigger[]>,
@@ -370,7 +370,7 @@ export function startingPicks(modal) {
  *   referenceTitles: (methods: Trigger[]) => Promise<string[]>,
  *   keepFindings: (config: any, findings: Recommendation[]) => Promise<any>,
  *   restoreKept: (config: any, facts: any, scan: boolean, kept: Recommendation[]) => Promise<any>,
- *   applyAll: (config: any, findings: Recommendation[]) => Promise<{ config: any, settled: Settled }>,
+ *   applyAll: (config: any, findings: Recommendation[], facts: any, scan?: boolean) => Promise<{ config: any, settled: Settled }>,
  *   settle: (findings: Recommendation[]) => Promise<Settled>,
  * }} options.engine
  */
@@ -548,7 +548,7 @@ export function createRecommendations({ session, engine }) {
       const pick = pickOf(i);
       if (pick !== 'keep' && settled.apply.some((r) => r.rule === row.findings[0].rule) && !applied.has(row.setting)) {
         applied.add(row.setting);
-        config = await engine.applyRecommendation(config, row.findings[0].rule, pick === 'reference' ? undefined : row.alternatives[pick].value);
+        config = await engine.applyRecommendation(config, row.findings[0].rule, pick === 'reference' ? undefined : row.alternatives[pick].value, session.facts.peek(), session.loaded.peek());
       }
     }
     // A value applied to one part of the mask recipe can change a part kept (BET as the generator
@@ -632,7 +632,7 @@ export function createRecommendations({ session, engine }) {
       return act(async () => {
         const before = session.config.peek();
         const config = choice.kind === 'apply'
-          ? await engine.applyRecommendation(before, choice.rule, choice.value)
+          ? await engine.applyRecommendation(before, choice.rule, choice.value, session.facts.peek(), session.loaded.peek())
           : await engine.keepFindings(before, findings.filter((f) => f.strength !== 'required' && !f.dismissed));
         commit(before, config);
       });
@@ -657,9 +657,9 @@ export function createRecommendations({ session, engine }) {
         /** @type {Settled | null} */
         let settled = null;
         const findings = rows.flatMap((r) => r.findings);
-        if (answer === 'all') ({ config, settled } = await engine.applyAll(config, findings));
+        if (answer === 'all') ({ config, settled } = await engine.applyAll(config, findings, session.facts.peek(), session.loaded.peek()));
         else if (answer === 'recommended') {
-          ({ config, settled } = await engine.applyAll(config, open.recommendations.flatMap((r) => r.findings)));
+          ({ config, settled } = await engine.applyAll(config, open.recommendations.flatMap((r) => r.findings), session.facts.peek(), session.loaded.peek()));
           config = await engine.keepFindings(config, open.rows.flatMap((r) => r.findings));
         } else if (answer === 'keep') config = await engine.keepFindings(config, findings);
         else ({ config, settled } = await applyPicks(config, rows, answer.picks));

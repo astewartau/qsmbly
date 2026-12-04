@@ -162,7 +162,7 @@ describe('the run bar', () => {
     const root = await mount(html`<${RunBar} session=${session} store=${store} models=${models} runner=${runner} />`);
     await act(() => /** @type {HTMLButtonElement} */ (root.querySelector('[data-testid="plan-drawer-toggle"]')).click());
     const said = root.querySelector('[data-testid="drawer-adjustments"] li[data-setting="pipeline.do_r2starmap"]');
-    expect(said?.textContent).toBe('The R2* map is computed: R2′ is computed from it');
+    expect(said?.textContent).toBe('The R2* map turned on: the R2′ map needs it (R2′ is computed from R2*)');
   });
 
   test('while running: Cancel, the step in progress and its progress; after: how it ended', async () => {

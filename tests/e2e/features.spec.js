@@ -5,7 +5,7 @@
 // in QSM.rs; here only that they are wired.
 import { test, expect } from '@playwright/test';
 import { phantomFiles, niftiFloat32 } from './phantom.js';
-import { closeOffers } from './rec-helpers.js';
+import { applyRequired, closeOffers } from './rec-helpers.js';
 
 function watchErrors(page) {
   const errors = [];
@@ -89,6 +89,8 @@ test('a supplied segmentation: χ referenced to the thalamus, the statistics tab
   await run(page, [['inversion.algorithm', 'tkd'], ['pipeline.do_analysis', true], ['qsm.reference', 'region'], ['qsm.reference_region', 'thalamus']], async () => {
     // The Segmentation row's file input, as a user supplies a dseg.
     await page.evaluate(() => globalThis.qsmblyNext.session.set('pipeline.do_analysis', true));
+    // The statistics need the segmentation: a Required change.
+    await applyRequired(page);
     await page.locator('[data-section="segmentation"]').click();
     await page.locator('.step[data-step="segmentation"]').getByRole('button', { name: /advanced$/ }).click();
     await page.locator('.row[data-path="segmentation.custom_dseg_tool"] input[type="file"]').setInputFiles(phantomSegmentation());

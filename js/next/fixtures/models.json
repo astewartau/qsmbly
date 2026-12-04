@@ -79,7 +79,7 @@
     "name": "QSMnet+",
     "stage": "DipoleInversion",
     "description": "QSMnet retrained with susceptibility-scaling augmentation for a wider, more linear χ range.",
-    "paper": "Jung et al., NeuroImage 2020; doi:10.1016/j.neuroimage.2020.116579",
+    "paper": "Jung et al., NeuroImage 2020; doi:10.1016/j.neuroimage.2020.116619",
     "source": "https://github.com/SNU-LIST/QSMnet",
     "license": "",
     "size_divisor": 16,
@@ -560,12 +560,12 @@
     "id": "synthseg-2.0",
     "name": "SynthSeg 2.0",
     "stage": "Segmentation",
-    "description": "SynthSeg 2.0: same architecture as `synthseg` with a 33-label set (adds a general CSF class). The upstream weights are not in the SynthSeg repository — they ship with FreeSurfer, or come from the UCL download linked in the SynthSeg README — so they have to be fetched before exporting. Run it with SynthSegVersion::V2.",
+    "description": "SynthSeg 2.0: same architecture as `synthseg` (non-robust U-Net) with a 33-label set (adds a general CSF class). Run it with SynthSegVersion::V2. Only the segmentation network is exported: the robust, parcellation and QC networks of SynthSeg 2.0 are not ported.",
     "paper": "Billot et al., PNAS 120(9):e2216399120 (2023); https://doi.org/10.1073/pnas.2216399120",
     "source": "https://github.com/BBillot/SynthSeg",
     "license": "Apache-2.0",
     "size_divisor": 32,
-    "available": false,
+    "available": true,
     "inputs": [
       "image"
     ],
@@ -575,9 +575,9 @@
     "files": [
       {
         "name": "synthseg-2.0.onnx",
-        "url": "",
-        "sha256": "",
-        "bytes": 0
+        "url": "https://huggingface.co/qsmxt/qsm-onnx-weights/resolve/main/synthseg-2.0.onnx",
+        "sha256": "c0a09b745d50527fceb36f2a6876991a8e41a11b3daa6eb1aa368c69a96d76d1",
+        "bytes": 52998426
       }
     ]
   }
