@@ -11,6 +11,8 @@
        non-isolated → single-threaded but functional). -->
   <script>window.coi = { coepCredentialless: () => true };</script>
   <script src="coi-serviceworker.js"></script>
+  <!-- Says when Launch is tapped before the app has loaded, and why when it cannot (js/boot.js). -->
+  <script src="js/boot.js" data-page="index"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>QSMbly | Quantitative Susceptibility Mapping</title>
   <meta name="description" content="QSMbly: a complete Quantitative Susceptibility Mapping (QSM) pipeline for MRI that runs entirely in your web browser using WebAssembly. Image data is processed locally and never uploaded.">
@@ -73,9 +75,14 @@
     }
   </script>
   <script type="module">
-    import { Niivue, NVImage } from "https://unpkg.com/@niivue/niivue@0.57.0/dist/index.js";
-    window.Niivue = Niivue;
-    window.NVImage = NVImage;
+    // A promise rather than a static import, so the app (js/qsm-app-romeo.js) waits for NiiVue
+    // however long a slow connection takes, and hears if it fails.
+    window.niivueLoading = import("https://unpkg.com/@niivue/niivue@0.57.0/dist/index.js").then(({ Niivue, NVImage }) => {
+      window.Niivue = Niivue;
+      window.NVImage = NVImage;
+    });
+    // The app reports a failure (js/qsm-app-romeo.js); it is not also an uncaught one.
+    window.niivueLoading.catch(() => {});
   </script>
 </head>
 <body>

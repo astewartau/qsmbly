@@ -12,6 +12,22 @@
  * @typedef {{ postMessage: (message: any) => void, addEventListener: (type: 'message' | 'error', listener: (event: any) => void) => void }} WorkerLike
  */
 
+import { WorkerLoadFailed } from '../startup.js';
+
+/**
+ * The error a worker's `error` event stands for. An uncaught exception in the worker carries its
+ * message and place; a worker whose script (or a module it imports) did not load gets a plain
+ * Event with neither, which Chrome also gives for a syntax or import error in a module worker.
+ * @param {any} event
+ * @returns {Error}
+ */
+export function workerError(event) {
+  const message = event?.message;
+  if (!message) return new WorkerLoadFailed(event?.filename ? `${event.filename}` : undefined);
+  const where = event.filename ? ` (${String(event.filename).split('/').pop()}:${event.lineno ?? '?'})` : '';
+  return new Error(`The engine worker failed: ${message}${where}`);
+}
+
 /** A call that a newer call of the same op replaced. */
 export class Superseded extends Error {
   /** @param {string} op */
@@ -32,21 +48,31 @@ export function createEngineClient(worker) {
   /** @type {Map<number, { resolve: (v: any) => void, reject: (e: Error) => void }>} */
   const pending = new Map();
   worker.addEventListener('message', (event) => {
-    const { id, ok, result, error } = event.data ?? {};
+    const { id, ok, result, error, name } = event.data ?? {};
     const call = pending.get(id);
     if (!call) return;
     pending.delete(id);
     if (ok) call.resolve(result);
-    else call.reject(new Error(error));
+    else {
+      const e = new Error(error);
+      if (name) e.name = name;
+      call.reject(e);
+    }
   });
+  /** Set once the worker has failed: every call after it rejects with the same error. */
+  /** @type {Error | null} */
+  let failed = null;
   worker.addEventListener('error', (event) => {
-    const error = new Error(`The engine worker failed: ${event?.message ?? 'unknown error'}`);
-    for (const call of pending.values()) call.reject(error);
+    // Without this the browser also reports the event as uncaught; the caller reports it instead.
+    event?.preventDefault?.();
+    failed = workerError(event);
+    for (const call of pending.values()) call.reject(failed);
     pending.clear();
   });
 
   /** @param {string} op @param {unknown[]} args @returns {Promise<any>} */
   const send = (op, args) => new Promise((resolve, reject) => {
+    if (failed) return reject(failed);
     const id = ++lastId;
     pending.set(id, { resolve, reject });
     worker.postMessage({ id, op, args });

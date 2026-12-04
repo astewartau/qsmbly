@@ -24,6 +24,7 @@ import { createMaskPreview, recipeKey } from './mask-preview.js';
 import { bundleContributors } from './bundle.js';
 import { suppliedMaskFiles } from './supplied-mask.js';
 import { createRecommendations } from './recommend.js';
+import { startupProblem, WorkerLoadFailed } from './startup.js';
 
 const root = /** @type {HTMLElement} */ (document.getElementById('app'));
 
@@ -46,13 +47,43 @@ async function version() {
   }
 }
 
+/** The boot guard (js/boot.js), when next.html loaded it. */
+const boot = /** @type {any} */ (globalThis).qsmblyBoot;
+
+/** @param {string} text */
+function booting(text) {
+  const p = root.querySelector('.booting');
+  if (p) p.textContent = text;
+}
+
+/**
+ * Start the engine worker and wait for its bundle. A worker whose script did not load (a dropped
+ * connection, or a file the browser's cache or a service worker failed to give) is tried once
+ * more with a URL no cache holds.
+ * @param {string} v
+ */
+async function startEngine(v) {
+  for (let attempt = 0; ; attempt++) {
+    const url = new URL('./engine/worker.js', import.meta.url);
+    if (v) url.searchParams.set('v', v);
+    if (attempt) url.searchParams.set('retry', String(Date.now()));
+    const worker = new Worker(url, { type: 'module' });
+    const engine = createEngineClient(worker);
+    try {
+      const versions = await engine.ready();
+      return { engine, versions };
+    } catch (e) {
+      worker.terminate();
+      if (!(e instanceof WorkerLoadFailed) || attempt >= 1) throw e;
+    }
+  }
+}
+
 try {
   const v = await version();
-  const workerUrl = new URL('./engine/worker.js', import.meta.url);
-  if (v) workerUrl.searchParams.set('v', v);
-  const engine = createEngineClient(new Worker(workerUrl, { type: 'module' }));
-  const [versions, schema, browserConfig, maskDefaults, models, scanFacts] = await Promise.all([
-    engine.ready(),
+  booting('Starting the engine\u2026');
+  const { engine, versions } = await startEngine(v);
+  const [schema, browserConfig, maskDefaults, models, scanFacts] = await Promise.all([
     engine.schema(),
     engine.browserConfig(),
     engine.maskDefaults(),
@@ -136,7 +167,10 @@ try {
   render(html`<${App} session=${session} store=${store} workspace=${workspace} providers=${providers} />`, root);
   // For the smoke tests and for poking at it from the console.
   Object.assign(globalThis, { qsmblyNext: { session, store, workspace, providers, runner, loader, history, expect, maskPreview, recommendations, Superseded } });
+  boot?.started();
 } catch (e) {
-  root.textContent = `The workspace could not start: ${e instanceof Error ? e.message : e}`;
+  const problem = startupProblem(e, { isolated: globalThis.crossOriginIsolated === true });
+  root.textContent = `${problem.title}. ${problem.detail}`;
+  boot?.fail(problem.title, problem.detail, problem.error);
   throw e;
 }

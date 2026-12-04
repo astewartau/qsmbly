@@ -1,4 +1,5 @@
 import { createEngineClient, Superseded } from './client.js';
+import { WorkerLoadFailed } from '../startup.js';
 
 /** A worker stand-in that answers when told to, in any order. */
 function fakeWorker() {
@@ -13,8 +14,12 @@ function fakeWorker() {
       const data = error ? { id, ok: false, error } : { id, ok: true, result };
       for (const fn of listeners.message) fn({ data });
     },
-    fail(message) {
-      for (const fn of listeners.error) fn({ message });
+    fail(message, extra = {}) {
+      for (const fn of listeners.error) fn({ message, ...extra });
+    },
+    /** Answer the request with this id with an error of this name. */
+    replyError(id, error, name) {
+      for (const fn of listeners.message) fn({ data: { id, ok: false, error, name } });
     },
   };
 }
@@ -73,4 +78,32 @@ describe('the engine client', () => {
     w.fail('out of memory');
     expect((await a).e.message).toMatch(/engine worker failed: out of memory/);
   });
+
+  test('a worker that did not load rejects its calls, and every later call, as not loaded', async () => {
+    const w = fakeWorker();
+    const engine = createEngineClient(w);
+    const ready = engine.ready();
+    w.fail(undefined);
+    await expect(ready).rejects.toBeInstanceOf(WorkerLoadFailed);
+    await expect(engine.schema()).rejects.toBeInstanceOf(WorkerLoadFailed);
+  });
+
+  test('an uncaught error in the worker carries its message and place', async () => {
+    const w = fakeWorker();
+    const engine = createEngineClient(w);
+    const ready = engine.ready();
+    w.fail('Uncaught TypeError: x is undefined', { filename: 'https://h/js/next/engine/ops.js', lineno: 12 });
+    await expect(ready).rejects.toThrow('The engine worker failed: Uncaught TypeError: x is undefined (ops.js:12)');
+  });
+
+  test('an error answer keeps the error\'s name', async () => {
+    const w = fakeWorker();
+    const engine = createEngineClient(w);
+    const ready = settle(engine.ready());
+    w.replyError(1, 'could not allocate memory', 'RangeError');
+    const { e } = await ready;
+    expect(e.name).toBe('RangeError');
+    expect(e.message).toBe('could not allocate memory');
+  });
 });
+
