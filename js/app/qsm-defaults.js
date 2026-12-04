@@ -44,10 +44,12 @@ export const TKD_DEFAULTS = {
 export const TGV_DEFAULTS = {
   "iterations": null,
   "erosions": 3,
-  "alpha0": 0.002,
-  "alpha1": 0.003,
+  "alpha0": 0.003,
+  "alpha1": 0.001,
   "step_size": 3,
-  "te": "first"
+  "te": {
+    "seconds": 0.005
+  }
 };
 
 export const BET_DEFAULTS = {
@@ -269,6 +271,8 @@ export const QSMART_DEFAULTS = {
   "frangi_scale_max": 6,
   "frangi_scale_ratio": 0.5,
   "frangi_c": 500,
+  "frangi_c_mode": "absolute",
+  "frangi_c_factor": 0.25,
   "vessel_magnitude": "mean-n4",
   "offset_grid": "fft",
   "vessel_size_units": "voxels"
@@ -285,7 +289,7 @@ export const ROMEO_DEFAULTS = {
   "mag_weight": false,
   "mag_weight2": false,
   "bestpath": false,
-  "temporal_uncertain_unwrapping": 0,
+  "temporal_uncertain_unwrapping": 0.5,
   "max_seeds": 1,
   "merge_regions": false,
   "correct_regions": false,
