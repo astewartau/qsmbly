@@ -579,6 +579,29 @@ describe('a scan that brings authors\' settings of a chosen method', () => {
     expect(h.recs.modal.value).toBeNull();
   });
 
+  test('Apply and Apply all hand the engine the loaded scan\'s facts, so a setting that does not apply on it is left', async () => {
+    const calls = [];
+    const { applyAll, applyRecommendation } = engine;
+    engine.applyAll = async (c, findings, f, scan) => { calls.push(['all', f, scan]); return applyAll(c, findings); };
+    engine.applyRecommendation = async (c, r, pick, f, scan) => { calls.push(['one', f, scan]); return applyRecommendation(c, r, pick); };
+    try {
+      const h = harness();
+      await h.flush();
+      await chooseY(h);
+      await load(h, 'Siemens');
+      await h.recs.answer('all');
+      await h.flush();
+      h.session.set('x.te', 'sum');
+      await h.flush();
+      await h.recs.choose(h.recs.modal.value.choices[0]);
+      await h.flush();
+      const facts = { echoes: 1, manufacturer: 'Siemens' };
+      expect(calls).toEqual([['all', facts, true], ['one', facts, true]]);
+    } finally {
+      Object.assign(engine, { applyAll, applyRecommendation });
+    }
+  });
+
   test('a scan that adds no difference opens nothing', async () => {
     for (const manufacturer of ['Philips', null]) {
       const h = harness();
