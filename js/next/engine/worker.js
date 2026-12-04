@@ -7,7 +7,9 @@
  * the plan must keep answering during a run. It loads only the base bundle and starts no thread
  * pool: these answers are milliseconds of work.
  *
- * Protocol: `{ id, op, args }` in, `{ id, ok: true, result }` or `{ id, ok: false, error }` out.
+ * Protocol: `{ id, op, args }` in, `{ id, ok: true, result }` or `{ id, ok: false, error, name }`
+ * out, `name` being the error's (a `RangeError` when the bundle gets no memory, a `LinkError` when
+ * its files are of two versions), so the page can say which (startup.js).
  * `{ id, op: 'ready' }` answers once the bundle is loaded, with its QSMxT and QSM.rs versions.
  */
 import { engineOps } from './ops.js';
@@ -27,6 +29,8 @@ const ready = (async () => {
   await wasm.default({ module_or_path: asset('qsm_wasm_bg.wasm') });
   return { wasm, ops: engineOps(wasm) };
 })();
+// A bundle that does not load fails every request with its error; it is not also uncaught.
+ready.catch(() => {});
 
 self.onmessage = async (/** @type {MessageEvent} */ event) => {
   const { id, op, args = [] } = event.data ?? {};
@@ -38,6 +42,6 @@ self.onmessage = async (/** @type {MessageEvent} */ event) => {
     else throw new Error(`no engine op ${op}`);
     self.postMessage({ id, ok: true, result });
   } catch (e) {
-    self.postMessage({ id, ok: false, error: e instanceof Error ? e.message : String(e) });
+    self.postMessage({ id, ok: false, error: e instanceof Error ? e.message : String(e), name: e instanceof Error ? e.name : undefined });
   }
 };
