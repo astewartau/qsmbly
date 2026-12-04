@@ -874,7 +874,7 @@ pub fn makehomogeneous_wasm(
 /// * `sphere_radius` - Radius for bottom-hat filter (default 8)
 /// * `frangi_scale_min`, `frangi_scale_max` - Frangi scale range (default [0.5, 6])
 /// * `frangi_scale_ratio` - Frangi scale step (default 0.5)
-/// * `frangi_c` - Frangi C parameter (default 500)
+/// * `frangi_c` - Frangi C in the magnitude's intensity units (`FrangiC::Absolute`; default 500)
 ///
 /// # Returns
 /// Complementary mask (1 = tissue, 0 = vessel)
@@ -902,7 +902,9 @@ pub fn vasculature_mask_wasm_with_progress(
         sphere_radius,
         frangi_scale_range: [frangi_scale_min, frangi_scale_max],
         frangi_scale_ratio,
-        frangi_c,
+        // The released page sets c in the magnitude's intensity units, as QSMART v1.0 (and the
+        // engine's default mode); the relative mode is reached through the engine's settings.
+        frangi_c: qsm_core::utils::vasculature::FrangiC::Absolute(frangi_c),
     };
 
     let grid = qsm_core::Grid::new(nx, ny, nz, 1.0, 1.0, 1.0);
@@ -1034,7 +1036,8 @@ pub fn qsmart_adjust_offset_wasm(
         (bx, by, bz),
         ppm,
         qsm_core::utils::qsmart::QsmartOffsetGrid::default(),
-    );
+    )
+    .chi;
 
     console_log!("WASM QSMART offset adjustment complete");
     Ok(result)

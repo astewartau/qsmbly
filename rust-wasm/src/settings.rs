@@ -186,28 +186,45 @@ pub fn settings_view_wasm(
 
 /// `config` with the finding of `rule` resolved (`recommendations::apply`): its setting set to the
 /// rule's recommended value, or with `pick_json` to another value the rule allows, and marked the
-/// user's choice; any dismissal of the rule dropped.
+/// user's choice; any dismissal of the rule dropped. Refused, with the setting left as it is, when
+/// the setting does not apply on the scan the facts describe (`recommendations::rule_may_change`).
 pub fn apply_recommendation(
     config_json: &str,
     rule: &str,
     pick_json: Option<&str>,
+    facts_json: Option<&str>,
+    scan: bool,
 ) -> Result<String, String> {
     let mut config = parse_config(config_json)?;
     let pick: Option<Value> = pick_json
         .map(|p| serde_json::from_str(p).map_err(|e| format!("{rule}: not a JSON value: {e}")))
         .transpose()?;
-    rec::apply(&mut config, rule, pick.as_ref())?;
+    rec::apply(
+        &mut config,
+        rule,
+        pick.as_ref(),
+        &rule_facts(facts_json, scan)?,
+    )?;
     to_json(&config)
 }
 
-/// [`apply_recommendation`].
+/// [`apply_recommendation`]; `facts_json` may be `null` (not known).
 #[wasm_bindgen]
 pub fn apply_recommendation_wasm(
     config_json: &str,
     rule: &str,
     pick_json: Option<String>,
+    facts_json: Option<String>,
+    scan: bool,
 ) -> Result<String, JsValue> {
-    apply_recommendation(config_json, rule, pick_json.as_deref()).map_err(js_err)
+    apply_recommendation(
+        config_json,
+        rule,
+        pick_json.as_deref(),
+        facts_json.as_deref(),
+        scan,
+    )
+    .map_err(js_err)
 }
 
 /// `config` with the finding of `rule` dismissed for its setting's current value
@@ -372,18 +389,30 @@ pub fn keep_findings_wasm(config_json: &str, findings_json: &str) -> Result<Stri
 
 /// "Apply all": `config` with what `recommendations::settle` takes of the findings applied
 /// (`recommendations::apply_all`): `{ config, settled }`, `settled` saying what was left and why.
-/// Refused, with each reason, if any could not be applied.
-pub fn apply_all(config_json: &str, findings_json: &str) -> Result<String, String> {
+/// Refused, with each reason, if any could not be applied. A finding on a setting that does not
+/// apply on the scan the facts describe is not taken (`recommendations::rule_may_change`).
+pub fn apply_all(
+    config_json: &str,
+    findings_json: &str,
+    facts_json: Option<&str>,
+    scan: bool,
+) -> Result<String, String> {
     let mut config = parse_config(config_json)?;
-    let settled = rec::apply_all(&mut config, &parse_findings(findings_json)?)?;
+    let facts = rule_facts(facts_json, scan)?;
+    let settled = rec::apply_all(&mut config, &parse_findings(findings_json)?, &facts)?;
     let config: Value = serde_json::to_value(&config).map_err(|e| e.to_string())?;
     Ok(json!({ "config": config, "settled": settled }).to_string())
 }
 
-/// [`apply_all`].
+/// [`apply_all`]; `facts_json` may be `null` (not known).
 #[wasm_bindgen]
-pub fn apply_all_wasm(config_json: &str, findings_json: &str) -> Result<String, JsValue> {
-    apply_all(config_json, findings_json).map_err(js_err)
+pub fn apply_all_wasm(
+    config_json: &str,
+    findings_json: &str,
+    facts_json: Option<String>,
+    scan: bool,
+) -> Result<String, JsValue> {
+    apply_all(config_json, findings_json, facts_json.as_deref(), scan).map_err(js_err)
 }
 
 /// `config` after a reference pipeline pop-up's answer, with each of `kept_json` (findings kept on
@@ -796,11 +825,22 @@ mod tests {
         assert_eq!(reference[0]["rule"], rule);
         assert_eq!(reference[0]["departs"], false);
 
-        let applied = apply_recommendation(&last, rule, None).unwrap();
+        let applied =
+            apply_recommendation(&last, rule, None, Some(&example_facts()), false).unwrap();
         assert!(findings(&applied, "inversion.ndi.te").is_empty());
-        let picked = apply_recommendation(&last, rule, Some("\"first\"")).unwrap();
+        let picked = apply_recommendation(
+            &last,
+            rule,
+            Some("\"first\""),
+            Some(&example_facts()),
+            false,
+        )
+        .unwrap();
         assert!(findings(&picked, "inversion.ndi.te").is_empty());
-        assert!(apply_recommendation(&last, "no.such-rule", None).is_err());
+        assert!(
+            apply_recommendation(&last, "no.such-rule", None, Some(&example_facts()), false)
+                .is_err()
+        );
 
         let facts = example_facts();
         let dismissed = dismiss_recommendation(&last, rule, Some(&facts), false).unwrap();
@@ -884,7 +924,9 @@ mod tests {
             found
         );
         let found = found_json;
-        let applied: Value = serde_json::from_str(&apply_all(&medi, &found).unwrap()).unwrap();
+        let applied: Value =
+            serde_json::from_str(&apply_all(&medi, &found, Some(&example_facts()), false).unwrap())
+                .unwrap();
         // What the applied values bring into play (BET's orientation, once the mask is BET) is a
         // difference of its own, by a rule the first pop-up did not show; applying it too leaves
         // nothing (the TUI's follow-up pop-up, QSMxT#558).
@@ -904,6 +946,8 @@ mod tests {
             &apply_all(
                 &applied["config"].to_string(),
                 &Value::from(follow_up).to_string(),
+                Some(&example_facts()),
+                false,
             )
             .unwrap(),
         )
@@ -1232,7 +1276,8 @@ mod tests {
         let input_was = input["current"][0]["value"].clone();
         let section =
             |c: &str| serde_json::to_value(&parse_config(c).unwrap().masking.sections[0]).unwrap();
-        let applied = apply_recommendation(&medi, "medi.mask-bet", None).unwrap();
+        let applied =
+            apply_recommendation(&medi, "medi.mask-bet", None, Some(&facts), false).unwrap();
         assert_ne!(
             section(&applied)["input"],
             input_was,
@@ -1266,7 +1311,9 @@ mod tests {
             "{settled}"
         );
         assert_eq!(settled["apply"], json!([]));
-        let applied: Value = serde_json::from_str(&apply_all(&c, &found).unwrap()).unwrap();
+        let applied: Value =
+            serde_json::from_str(&apply_all(&c, &found, Some(&example_facts()), false).unwrap())
+                .unwrap();
         assert_eq!(applied["settled"], settled);
         assert_eq!(applied["config"]["bg_removal"]["algorithm"], "lbv");
     }

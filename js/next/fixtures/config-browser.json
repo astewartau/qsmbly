@@ -59,7 +59,7 @@
       "mag_weight": false,
       "mag_weight2": false,
       "bestpath": false,
-      "temporal_uncertain_unwrapping": 0,
+      "temporal_uncertain_unwrapping": 0.5,
       "max_seeds": 1,
       "merge_regions": false,
       "correct_regions": false,
@@ -120,7 +120,8 @@
     "custom_mask_tool": null,
     "two_pass": false,
     "two_pass_sections": null,
-    "two_pass_combine": null
+    "two_pass_combine": null,
+    "two_pass_mode": "local"
   },
   "bg_removal": {
     "algorithm": "vsharp",
@@ -314,10 +315,12 @@
     "tgv": {
       "iterations": null,
       "erosions": 3,
-      "alpha0": 0.002,
-      "alpha1": 0.003,
+      "alpha0": 0.003,
+      "alpha1": 0.001,
       "step_size": 3,
-      "te": "first"
+      "te": {
+        "seconds": 0.005
+      }
     },
     "qsmart": {
       "ilsqr_max_iter": 50,
@@ -334,6 +337,8 @@
       "frangi_scale_max": 6,
       "frangi_scale_ratio": 0.5,
       "frangi_c": 500,
+      "frangi_c_mode": "absolute",
+      "frangi_c_factor": 0.25,
       "vessel_magnitude": "mean-n4",
       "offset_grid": "fft",
       "vessel_size_units": "voxels"

@@ -5,7 +5,7 @@
 // loaded, so the workspace plans for the example scan (five echoes). The rules themselves are
 // QSM.rs's to test.
 import { test, expect } from '@playwright/test';
-import { closeOffers } from './rec-helpers.js';
+import { applyRequired, closeOffers } from './rec-helpers.js';
 import { phantomFiles } from './phantom.js';
 
 function watchErrors(page) {
@@ -170,6 +170,8 @@ test('Apply all leaves a setting two authors disagree on, and says so', async ({
   await page.evaluate(() => globalThis.qsmblyNext.session.setAll([['bg_removal.algorithm', 'lbv']]));
   await closeOffers(page);
   await page.evaluate(() => globalThis.qsmblyNext.session.setAll([['inversion.algorithm', 'medi'], ['pipeline.do_chi_separation', true], ['separation.algorithm', 'chi-sep-ilsqr']]));
+  // χ-separation needs the R2* and R2′ maps: a Required change comes first.
+  await applyRequired(page);
   const modal = page.getByTestId('rec-modal');
   await expect(modal).toBeVisible();
   await modal.getByRole('button', { name: /Apply (all|the authors' settings)/ }).click();
@@ -189,6 +191,7 @@ test('Choose per setting: picks that disagree leave the setting, and one pick al
     await page.evaluate(() => globalThis.qsmblyNext.session.setAll([['bg_removal.algorithm', 'lbv'], ['inversion.algorithm', 'ilsqr'], ['pipeline.do_chi_separation', false]]));
     await closeOffers(page);
     await page.evaluate(() => globalThis.qsmblyNext.session.setAll([['inversion.algorithm', 'medi'], ['pipeline.do_chi_separation', true], ['separation.algorithm', 'chi-sep-ilsqr']]));
+    await applyRequired(page);
     const modal = page.getByTestId('rec-modal');
     await expect(modal).toBeVisible();
     await modal.getByRole('button', { name: 'Choose per setting' }).click();
@@ -396,6 +399,8 @@ test('a Siemens scan loaded before the method: choosing it offers the same diffe
   await loadScan(page, 'Siemens');
   await expect(page.getByTestId('rec-modal')).toHaveCount(0);
   await chooseChiSepnet(page);
+  // χ-sepnet reads R2*: a Required change comes first, then its reference pipeline.
+  await applyRequired(page);
   const modal = page.getByTestId('rec-modal');
   await expect(tukeyRow(modal)).toContainText('0 → 0.4');
   await expect(modal.locator('.btn.primary')).toHaveText('Keep mine');

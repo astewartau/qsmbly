@@ -1,7 +1,7 @@
 // Smoke tests: the new workspace (next.html) on QSMxT's engine (the built WASM bundle), and today's
 // UI still loading and running.
 import { test, expect } from '@playwright/test';
-import { closeOffers } from './rec-helpers.js';
+import { applyRequired, closeOffers } from './rec-helpers.js';
 import { readFileSync, rmSync } from 'node:fs';
 import { phantomFiles } from './phantom.js';
 
@@ -184,9 +184,11 @@ test.describe('next.html', () => {
     expect(await get(page, 'inversion.algorithm')).toBe('ilsqr');
     await expect(page.getByTestId('downloads')).toHaveText('Downloads: none');
 
-    // An output another one needs is forced on, and says why.
+    // An output another one needs is a Required change, offered at once; it is on, and says why.
     await stepRow(page, 'segmentation').locator('.step-head').click();
     await (await field(page, 'pipeline.do_analysis')).check();
+    await expect(page.getByTestId('rec-modal').getByRole('heading', { level: 2 })).toHaveText(/requires a change$/);
+    await applyRequired(page);
     await expect((await field(page, 'pipeline.do_segmentation'))).toBeDisabled();
     await expect((await field(page, 'pipeline.do_segmentation'))).toBeChecked();
     await expect(stepRow(page, 'segmentation').getByTestId('forced')).toHaveText(`On because ${await labelOf(page, 'pipeline.do_analysis')} needs it.`);

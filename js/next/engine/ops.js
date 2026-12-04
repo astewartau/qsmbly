@@ -53,10 +53,11 @@ export function engineOps(wasm) {
     settingsView: (config, f, scan = false) => JSON.parse(call(wasm.settings_view_wasm, json(config), facts(f), scan)),
     /**
      * `config` with the finding of `rule` resolved (`recommendations::apply`): to the rule's
-     * recommended value, or to `pick`, another value it allows.
-     * @param {PipelineConfig} config @param {string} rule @param {unknown} [pick] @returns {PipelineConfig}
+     * recommended value, or to `pick`, another value it allows. Refused when the setting does not
+     * apply on the scan `f` describes.
+     * @param {PipelineConfig} config @param {string} rule @param {unknown} pick @param {ScanFacts | null} f @param {boolean} [scan] @returns {PipelineConfig}
      */
-    applyRecommendation: (config, rule, pick) => JSON.parse(call(wasm.apply_recommendation_wasm, json(config), rule, pick === undefined ? undefined : json(pick))),
+    applyRecommendation: (config, rule, pick, f, scan = false) => JSON.parse(call(wasm.apply_recommendation_wasm, json(config), rule, pick === undefined ? undefined : json(pick), facts(f), scan)),
     /**
      * `config` with the finding of `rule` dismissed for its setting's current value.
      * @param {PipelineConfig} config @param {string} rule @param {ScanFacts | null} f @param {boolean} [scan] @returns {PipelineConfig}
@@ -93,8 +94,13 @@ export function engineOps(wasm) {
      * @returns {PipelineConfig}
      */
     restoreKept: (config, f, scan, kept) => JSON.parse(call(wasm.restore_kept_wasm, json(config), facts(f), scan, json(kept))),
-    /** "Apply all": what `settle` takes of the findings applied, and what it left (`apply_all`). @param {PipelineConfig} config @param {Recommendation[]} findings @returns {{ config: PipelineConfig, settled: import('../protocol.js').Settled }} */
-    applyAll: (config, findings) => JSON.parse(call(wasm.apply_all_wasm, json(config), json(findings))),
+    /**
+     * "Apply all": what `settle` takes of the findings applied, and what it left (`apply_all`); a
+     * finding on a setting that does not apply on the scan `f` describes is not taken.
+     * @param {PipelineConfig} config @param {Recommendation[]} findings @param {ScanFacts | null} f @param {boolean} [scan]
+     * @returns {{ config: PipelineConfig, settled: import('../protocol.js').Settled }}
+     */
+    applyAll: (config, findings, f, scan = false) => JSON.parse(call(wasm.apply_all_wasm, json(config), json(findings), facts(f), scan)),
     /** What findings chosen together come to, with nothing changed (`settle`). @param {Recommendation[]} findings @returns {import('../protocol.js').Settled} */
     settle: (findings) => JSON.parse(call(wasm.settle_wasm, json(findings))),
     /** @param {PipelineConfig} config @param {ScanFacts | null} f @returns {PipelineConfig} */

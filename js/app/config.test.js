@@ -90,9 +90,12 @@ const splitKey = (k) => {
 
 // A generated value is whatever serde_json emits for a qsmxt-engine field.
 // null: a value qsm-core works out from the scan at run time (TV's rho, TGV's iterations, ...).
-const isJsonScalarOrArray = (v) =>
+// A setting's default is any JSON value: a scalar, an array, or an object such as TGV's echo
+// time, `{ seconds: 0.005 }`, which serde writes for an enum variant with data.
+const isJsonValue = (v) =>
   v === null || ['number', 'boolean', 'string'].includes(typeof v) ||
-  (Array.isArray(v) && v.every(x => ['number', 'string'].includes(typeof x)));
+  (Array.isArray(v) && v.every(isJsonValue)) ||
+  (typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype && Object.values(v).every(isJsonValue));
 
 describe('Config Module', () => {
   describe('PHYSICS', () => {
@@ -130,7 +133,7 @@ describe('Config Module', () => {
       const obj = Generated[name];
       expect(Object.keys(obj).length).toBeGreaterThan(0);
       for (const [key, value] of Object.entries(obj)) {
-        expect([key, isJsonScalarOrArray(value)]).toEqual([key, true]);
+        expect([key, isJsonValue(value)]).toEqual([key, true]);
       }
     });
   });
