@@ -263,6 +263,10 @@ class QSMApp {
       this.tutorial.stop();
       this.landingPage.show();
     });
+
+    // The landing page's buttons work from here: the boot guard (js/boot.js) stands down, and
+    // launches the app if Launch was tapped while it loaded.
+    window.qsmblyBoot?.started();
   }
 
   /** Expand a collapsed sidebar accordion section by id, and scroll to it. */
@@ -3791,28 +3795,28 @@ function initQSMApp() {
   window.app = new QSMApp();
 }
 
-// Auto-initialize when loaded as a module
-// Wait for DOM and NiiVue to be ready
-function waitForNiiVue(maxAttempts = 20, attempt = 0) {
-  if (window.Niivue) {
-    initQSMApp();
-  } else if (attempt < maxAttempts) {
-    setTimeout(() => waitForNiiVue(maxAttempts, attempt + 1), 100);
-  } else {
-    const message = "Error: NiiVue library failed to load. Please refresh the page.";
+// Auto-initialize when loaded as a module, once the DOM is ready and NiiVue (loaded by an inline
+// module in index.html, from unpkg) has arrived. There is no time limit: on a phone's connection
+// NiiVue can take many seconds, and the landing page says the app is still loading meanwhile
+// (js/boot.js).
+function whenNiiVue() {
+  if (window.Niivue) return Promise.resolve();
+  if (window.niivueLoading) return window.niivueLoading;
+  return Promise.reject(new Error('NiiVue was not requested by the page'));
+}
+
+function start() {
+  whenNiiVue().then(initQSMApp, (e) => {
+    const message = `NiiVue library failed to load: ${e?.message ?? e}`;
     console.error(message);
-    const consoleOutput = document.getElementById('consoleOutput');
-    if (consoleOutput) {
-      const line = document.createElement('div');
-      line.className = 'console-line';
-      line.textContent = message;
-      consoleOutput.appendChild(line);
-    }
-  }
+    window.qsmblyBoot?.fail('The image viewer did not download',
+      'QSMbly needs NiiVue from unpkg.com. Check the connection (or a content blocker), then reload the page.',
+      message);
+  });
 }
 
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', () => waitForNiiVue());
+  document.addEventListener('DOMContentLoaded', start);
 } else {
-  waitForNiiVue();
+  start();
 }
