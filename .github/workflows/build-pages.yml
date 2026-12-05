@@ -84,6 +84,12 @@ jobs:
       - name: Build WASM (threaded base + DL bundles; runs generate-defaults, copies to wasm/)
         run: ./build.sh --simd
 
+      # QSMbly itself (app/): QSMxT's browser page and QSMxT built for WebAssembly
+      # (wasm32-wasip1-threads, SIMD), from the QSMxT commit in app/qsmxt-rev. Its Rust toolchain
+      # comes from QSMxT's rust-toolchain.toml.
+      - name: Build QSMbly (app/)
+        run: scripts/build-app.sh
+
       - name: Upload WASM to release
         if: inputs.release-tag != ''
         env:
@@ -99,8 +105,10 @@ jobs:
         run: |
           mkdir -p deploy/wasm
 
-          # Copy static files
+          # The landing page, and QSMbly itself (scripts/build-app.sh)
           cp index.html deploy/
+          cp -r app deploy/app
+          rm deploy/app/qsmxt-rev
           cp -r js deploy/
           cp -r css deploy/
 
@@ -112,9 +120,6 @@ jobs:
           cp QSMbly.png deploy/ 2>/dev/null || true
           cp favicon.ico deploy/ 2>/dev/null || true
           cp icon.svg deploy/ 2>/dev/null || true
-
-          # Copy landing page imagery
-          cp -r assets deploy/ 2>/dev/null || true
 
           # Copy nifti-js
           cp -r nifti-js deploy/
@@ -128,8 +133,20 @@ jobs:
 
           # coi-serviceworker installs COOP/COEP client-side so SharedArrayBuffer
           # (wasm threads) works on GitHub Pages, which can't set those headers. Loaded
-          # relatively by index.html, so under a subtree it registers with that scope.
+          # relatively by next.html, so under a subtree it registers with that scope. app/ has
+          # its own worker (app/qsmxt-sw.js, that folder's scope).
           cp coi-serviceworker.js deploy/
+
+      # The previous QSMbly at old/, frozen as v0.30.0 deployed it: the tag site-v0.30.0 is the
+      # Pages commit of that release, so old/ is exactly what was live, with its own wasm.
+      - name: Add the previous QSMbly (old/)
+        run: |
+          git fetch --quiet --depth 1 origin refs/tags/site-v0.30.0
+          mkdir -p deploy/old
+          git archive FETCH_HEAD | tar -x -C deploy/old
+          rm -rf deploy/old/staging deploy/old/next.html deploy/old/vendor deploy/old/CNAME \
+            deploy/old/robots.txt deploy/old/.nojekyll deploy/old/.pages-subtree
+          test -f deploy/old/index.html && test -d deploy/old/wasm
 
       - name: Publish to the Pages branch
         env:

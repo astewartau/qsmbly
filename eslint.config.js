@@ -13,6 +13,8 @@ export default [
       'rust-wasm/**',
       'coverage/**',
       'deploy/**',
+      'app/**',
+      '.qsmxt-src/**',
       'vendor/**',
       'test-results/**',
       'playwright-report/**',
@@ -38,24 +40,21 @@ export default [
   {
     // The app and everything it imports runs in the page, and parts of it in the module worker.
     files: ['js/**/*.js'],
-    ignores: ['js/qsm-worker-pure.js'],
     languageOptions: {
       globals: {
         ...globals.browser,
         ...globals.worker,
-        // Loaded from a <script> tag in index.html.
-        Tagify: 'readonly',
       },
     },
   },
   {
-    files: ['js/qsm-worker-pure.js', 'scripts/bench-dl-threading/worker.js'],
+    files: ['scripts/bench-dl-threading/worker.js'],
     languageOptions: {
       globals: { ...globals.worker },
     },
   },
   {
-    files: ['js/**/*.test.js', 'js/test/**/*.js'],
+    files: ['js/**/*.test.js'],
     languageOptions: {
       globals: { ...globals.node, ...globals.jest },
     },

@@ -40,9 +40,10 @@ make it there and move qsmbly's pin; never work around it here.
 6. **One pin.** `rust-wasm/Cargo.toml` pins `qsmxt-engine` only, to a QSMxT release tag (the
    *Bump qsmxt-engine pin* workflow opens the PR) or a QSMxT `main` commit between releases;
    qsm-core comes through `qsmxt_engine::qsm_core`.
-7. **New features go in `next.html` (`js/next/`) only.** `index.html` is the released UI and gets
-   only fixes that keep it running. Switching the main site to `next.html` is the maintainer's
-   decision; don't make or propose it in a PR.
+7. **The app is QSMxT's page.** `app/` is QSMxT's browser page (`web/` in QSMxT) and QSMxT built
+   for WebAssembly, from the QSMxT commit in `app/qsmxt-rev`: change the app in QSMxT and move
+   that pin. `index.html` is the landing page; `old/` is the previous app, frozen at v0.30.0.
+   `next.html` (`js/next/`) is a preview whose future is the maintainer's decision.
 8. **Every network request is listed** in the README's "What leaves your browser".
 9. **A run must fit the 4 GiB WebAssembly heap.** Check features that can raise a run's peak by
    measuring (below); a wrong estimate is fixed in QSMxT or QSM.rs.
@@ -119,7 +120,7 @@ measured, estimate, scan size, threads) in the PR body.
   head while it is open (say so in the body), but must be repinned to the squash commit on QSMxT
   `main` (or a release tag), with fixtures regenerated, before it is ready.
 - **Title:** a plain sentence; new-workspace work starts with `next.html:`.
-- **Body:** what users see change (`next.html` and `index.html` separately); decisions taken;
+- **Body:** what users see change (app, landing page and `next.html` separately); decisions taken;
   parity results; memory measurements where relevant; tests run; follow-ups with their owner;
   `Fixes #n`.
 - Open as a draft. A PR is ready only when CI is green. Once it is marked ready, put further
@@ -136,4 +137,5 @@ measured, estimate, scan size, threads) in the PR body.
   in git; `deploy.yml` stamps them from the tag. Release notes are written on the GitHub release
   from the merged PR bodies.
 - `build-pages.yml` copies a fixed list of files and folders into the site: a new top-level file
-  or folder the page loads must be added there, or it 404s once deployed.
+  or folder the page loads must be added there, or it 404s once deployed. It also builds `app/`
+  (`scripts/build-app.sh`) and adds `old/` from the `site-v0.30.0` tag.
