@@ -8,6 +8,15 @@ A complete **Quantitative Susceptibility Mapping (QSM)** pipeline that runs enti
 
 [ACCESS QSMbly HERE](https://qsmbly.neurodesk.org/)
 
+## The site
+
+| Path | What it is |
+|---|---|
+| `/` | The landing page (`index.html`). |
+| `/app/` | QSMbly: [QSMxT](https://github.com/QSMxT/QSMxT)'s browser page (`web/` in QSMxT) with QSMxT itself compiled to WebAssembly, so it runs QSMxT's own pipelines, TUI and outputs in the browser. `scripts/build-app.sh` builds it from the QSMxT commit in `app/qsmxt-rev`. |
+| `/old/` | The previous QSMbly, frozen as v0.30.0 deployed it (the `site-v0.30.0` tag of the Pages branch). |
+| `/next.html` | A preview of a new workspace for the previous app. |
+
 ## Features
 
 - **Private**: All processing happens locally in your browser — your images are never uploaded (see [What leaves your browser](#what-leaves-your-browser))
@@ -24,6 +33,11 @@ Web Worker on your machine; the app never uploads them. Results are only saved w
 download them.
 
 The page does make some network requests of its own. None of them carries image data:
+
+- **The app (`/app/`)** loads its own scripts, fonts and `qsmxt.wasm` from this site, and from
+  elsewhere only the example data and deep-learning model weights (Hugging Face) when asked for,
+  and dicompare (below) when a check is run. The landing page loads the analytics, fonts and
+  navigation bar below. The rest of this list is about the previous app (`/old/`) and `next.html`.
 
 - **Cloudflare Web Analytics.** A beacon (`static.cloudflareinsights.com`) records an anonymous page
   view: the usual visitor metadata such as country, referrer and browser. It sets no cookies.
@@ -148,7 +162,9 @@ Notes:
 
 ```
 qsmbly/
-├── index.html              # Landing page and application interface
+├── index.html              # Landing page
+├── app/qsmxt-rev           # The QSMxT commit app/ is built from (scripts/build-app.sh)
+├── next.html               # Preview workspace (js/next/)
 ├── coi-serviceworker.js    # Adds COOP/COEP headers on static hosts (cross-origin isolation)
 ├── build.sh                # WASM build script
 ├── run.sh                  # Development server (wraps serve.py)

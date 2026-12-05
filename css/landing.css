@@ -503,3 +503,9 @@ html.landing-seen .landing-overlay {
     width: calc(100vw - 32px);
   }
 }
+
+/* The landing page's buttons are links to the app (app/). */
+a.landing-btn-primary,
+a.landing-btn-ghost {
+  text-decoration: none;
+}

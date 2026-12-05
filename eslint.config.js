@@ -13,6 +13,8 @@ export default [
       'rust-wasm/**',
       'coverage/**',
       'deploy/**',
+      'app/**',
+      '.qsmxt-src/**',
       'vendor/**',
       'test-results/**',
       'playwright-report/**',
