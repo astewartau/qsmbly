@@ -171,19 +171,16 @@ qsmbly/
 ├── serve.py                # Static server with COOP/COEP + no-cache headers
 ├── test.sh                 # Rust test runner
 ├── js/
-│   ├── qsm-app-romeo.js    # Main application logic
-│   ├── qsm-worker-pure.js  # Web worker for pipeline execution
+│   ├── next/               # The preview workspace (next.html)
 │   ├── app/                # Configuration and algorithm defaults (qsm-defaults.js is generated)
-│   ├── controllers/        # UI controllers (file I/O, DICOM, masking, pipeline, viewer)
-│   ├── modules/            # File I/O, masking, model weights, UI (landing page, tour, modals)
-│   └── worker/utils/       # Helpers used by the pipeline worker
+│   ├── modules/            # File I/O, masking and model weights used by next.html
+│   ├── boot.js             # Start-up error panels for next.html
+│   └── new-app-notice.js   # "QSMbly has changed", shown over app/
 ├── css/
-│   ├── modern-styles.css   # Application styling
+│   ├── modern-styles.css   # Design tokens and base styles (landing page)
 │   ├── landing.css         # Landing page styling
-│   ├── app.css             # Modals, pipeline settings and other app components
-│   └── a11y.css            # Accessibility tweaks (keyboard-operable accordion headers)
-├── assets/                 # App screenshot (written by scripts/capture-landing-shot.mjs)
-├── scripts/                # Defaults generator, Pages publishing, landing screenshot, benchmarks
+│   └── next.css            # Preview workspace styling
+├── scripts/                # App build, defaults generator, Pages publishing, benchmarks
 ├── wasm/                   # Compiled WebAssembly (built by build.sh, served to the browser)
 ├── rust-wasm/              # WASM binding layer
 │   ├── Cargo.toml          # Depends on qsm-core

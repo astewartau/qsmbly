@@ -121,9 +121,6 @@ jobs:
           cp favicon.ico deploy/ 2>/dev/null || true
           cp icon.svg deploy/ 2>/dev/null || true
 
-          # Copy landing page imagery
-          cp -r assets deploy/ 2>/dev/null || true
-
           # Copy nifti-js
           cp -r nifti-js deploy/
 
