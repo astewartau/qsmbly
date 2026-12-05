@@ -59,3 +59,8 @@ playwright-report/
 
 # Claude Code session memory; never part of the repository
 .claude/projects/
+
+# QSMbly itself (app/): built by scripts/build-app.sh from the QSMxT commit in app/qsmxt-rev
+app/*
+!app/qsmxt-rev
+.qsmxt-src/

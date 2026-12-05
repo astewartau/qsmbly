@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Builds app/, QSMbly itself: QSMxT's browser page (its committed web/dist) and qsmxt.wasm (QSMxT
+# for wasm32-wasip1-threads with SIMD, built by QSMxT's web/scripts/build-qsmxt-wasm.sh), both
+# from the QSMxT commit in app/qsmxt-rev. The page runs QSMxT in the browser when served
+# statically, as here. The landing page (index.html) links to it; the previous app is at old/.
+#
+#   scripts/build-app.sh
+#
+#   QSMXT_SRC=DIR    QSMxT checkout to use (default .qsmxt-src, cloned and moved to the pinned rev)
+#   QSMXT_WASM=FILE  an already built qsmxt.wasm for that rev, instead of building it
+#
+# Only app/qsmxt-rev is tracked; the rest of app/ is this script's output, so ./run.sh serves the
+# app at /app/ locally as well.
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+rev="$(tr -d '[:space:]' < "$here/app/qsmxt-rev")"
+src="${QSMXT_SRC:-$here/.qsmxt-src}"
+
+if [ -z "${QSMXT_SRC:-}" ]; then
+  [ -d "$src/.git" ] || git init --quiet "$src"
+  git -C "$src" fetch --quiet --depth 1 https://github.com/QSMxT/QSMxT.git "$rev"
+  git -C "$src" checkout --quiet --detach FETCH_HEAD
+fi
+[ "$(git -C "$src" rev-parse HEAD)" = "$(git -C "$src" rev-parse "$rev^{commit}")" ] \
+  || { echo "build-app.sh: $src is not at $rev (app/qsmxt-rev)" >&2; exit 1; }
+
+if [ -z "${QSMXT_WASM:-}" ]; then
+  (cd "$src" && { rustup toolchain install >/dev/null 2>&1 || true; } && bash web/scripts/build-qsmxt-wasm.sh)
+  QSMXT_WASM="$src/web/public/qsmxt/qsmxt.wasm"
+fi
+
+find "$here/app" -mindepth 1 ! -name qsmxt-rev -exec rm -rf {} +
+cp -r "$src/web/dist/." "$here/app/"
+mkdir -p "$here/app/qsmxt"
+cp "$QSMXT_WASM" "$here/app/qsmxt/qsmxt.wasm"
+
+# qsmbly's landing page is the front door (no splash of the page's own; its logo goes back there),
+# and a notice says what changed the first time the app opens (js/new-app-notice.js).
+grep -q '</head>' "$here/app/index.html"
+sed -i 's#</head>#  <meta name="qsmxt-home" content="../">\n  <script src="../js/new-app-notice.js" defer></script>\n</head>#' "$here/app/index.html"
+echo "app/ built from QSMxT $rev"

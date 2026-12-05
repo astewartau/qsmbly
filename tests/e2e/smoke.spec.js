@@ -523,36 +523,17 @@ test.describe('next.html', () => {
 });
 
 test.describe('index.html', () => {
-  test('today\'s UI still loads', async ({ page }) => {
+  test('the landing page launches the app at app/, and an old "#app" link goes there', async ({ page }) => {
     const errors = watchErrors(page);
     await page.goto('index.html');
-    await expect(page.locator('body')).toBeVisible();
     await expect(page).toHaveTitle(/QSMbly/i);
+    await expect(page.locator('#landingLaunch')).toHaveAttribute('href', 'app/#app');
+    await expect(page.locator('#landingNavLaunch')).toHaveAttribute('href', 'app/#app');
+    await expect(page.locator('#landingLaunchBottom')).toHaveAttribute('href', 'app/#app');
+    await expect(page.locator('#landingExample')).toHaveAttribute('href', 'app/#example');
+    await expect(page.locator('#landingVersion')).toHaveText(/^v\d+\.\d+\.\d+/);
+    expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
     await page.goto('index.html#app');
-    await expect(page.locator('#viewer, canvas').first()).toBeAttached();
-    expect(errors.filter((e) => !/wasm|Failed to load resource/.test(e))).toEqual([]);
-  });
-
-  test('today\'s UI still runs a QSM pipeline on the example data', async ({ page }, testInfo) => {
-    test.skip(!!process.env.QSMBLY_E2E_OFFLINE, 'needs the example data from Hugging Face');
-    test.setTimeout(15 * 60_000);
-    await page.goto('index.html#app');
-    await page.locator('#loadExampleData').click();
-    const log = page.locator('#consoleOutput');
-    await expect(log).toContainText('Example data loaded successfully.', { timeout: 120_000 });
-    // The mask input, a threshold mask, then the run.
-    await expect(page.locator('#prepareMaskInput')).toBeEnabled({ timeout: 60_000 });
-    await page.locator('#prepareMaskInput').click();
-    await expect(page.locator('#previewMask')).toBeEnabled({ timeout: 120_000 });
-    await page.locator('#previewMask').click();
-    await page.locator('#thresholdRobust').click();
-    await expect(log).toContainText('Robust mask complete', { timeout: 120_000 });
-    const run = page.locator('#runPipelineSidebar');
-    await expect(run).toBeEnabled({ timeout: 120_000 });
-    // The sidebar's section headings overlap its sticky run button at this viewport.
-    await run.evaluate((button) => /** @type {HTMLButtonElement} */ (button).click());
-    await expect(log).toContainText('Pipeline completed successfully!', { timeout: 14 * 60_000 });
-    const shot = await page.screenshot({ path: testInfo.outputPath('index-run.png') });
-    await testInfo.attach('today\'s UI after a run', { body: shot, contentType: 'image/png' });
+    await expect(page).toHaveURL(/\/app\/#app$/);
   });
 });
