@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds app/, QSMbly itself: QSMxT's browser page (its committed web/dist) and qsmxt.wasm (QSMxT
 # for wasm32-wasip1-threads with SIMD, built by QSMxT's web/scripts/build-qsmxt-wasm.sh), both
-# from the QSMxT commit in app/qsmxt-rev. The page runs QSMxT in the browser when served
+# from the QSMxT release tag or commit in app/qsmxt-rev. The page runs QSMxT in the browser when served
 # statically, as here. The landing page (index.html) links to it; the previous app is at old/.
 #
 #   scripts/build-app.sh
@@ -16,13 +16,28 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 rev="$(tr -d '[:space:]' < "$here/app/qsmxt-rev")"
 src="${QSMXT_SRC:-$here/.qsmxt-src}"
 
+# A QSMxT release tag (vX.Y.Z), or a commit.
+tag=""
+[[ "$rev" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && tag="$rev"
 if [ -z "${QSMXT_SRC:-}" ]; then
   [ -d "$src/.git" ] || git init --quiet "$src"
-  git -C "$src" fetch --quiet --depth 1 https://github.com/QSMxT/QSMxT.git "$rev"
-  git -C "$src" checkout --quiet --detach FETCH_HEAD
+  if [ -n "$tag" ]; then
+    git -C "$src" fetch --quiet --depth 1 --force https://github.com/QSMxT/QSMxT.git "refs/tags/$tag:refs/tags/$tag"
+    git -C "$src" checkout --quiet --force --detach "$tag"
+  else
+    git -C "$src" fetch --quiet --depth 1 https://github.com/QSMxT/QSMxT.git "$rev"
+    git -C "$src" checkout --quiet --force --detach FETCH_HEAD
+  fi
 fi
 [ "$(git -C "$src" rev-parse HEAD)" = "$(git -C "$src" rev-parse "$rev^{commit}")" ] \
   || { echo "build-app.sh: $src is not at $rev (app/qsmxt-rev)" >&2; exit 1; }
+# A release is stamped with its version, as QSMxT's release workflow stamps its binaries, so the
+# app reports QSMxT vX.Y.Z rather than the commit.
+if [ -n "$tag" ]; then
+  for toml in Cargo.toml crates/qsmxt-engine/Cargo.toml; do
+    sed -i "s/^version = .*/version = \"${tag#v}\"/" "$src/$toml"
+  done
+fi
 
 if [ -z "${QSMXT_WASM:-}" ]; then
   (cd "$src" && { rustup toolchain install >/dev/null 2>&1 || true; } && bash web/scripts/build-qsmxt-wasm.sh)

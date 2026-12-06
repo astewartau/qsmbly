@@ -85,7 +85,7 @@ jobs:
         run: ./build.sh --simd
 
       # QSMbly itself (app/): QSMxT's browser page and QSMxT built for WebAssembly
-      # (wasm32-wasip1-threads, SIMD), from the QSMxT commit in app/qsmxt-rev. Its Rust toolchain
+      # (wasm32-wasip1-threads, SIMD), from the QSMxT tag or commit in app/qsmxt-rev. Its Rust toolchain
       # comes from QSMxT's rust-toolchain.toml.
       - name: Build QSMbly (app/)
         run: scripts/build-app.sh

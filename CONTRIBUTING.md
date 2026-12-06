@@ -41,8 +41,8 @@ make it there and move qsmbly's pin; never work around it here.
    *Bump qsmxt-engine pin* workflow opens the PR) or a QSMxT `main` commit between releases;
    qsm-core comes through `qsmxt_engine::qsm_core`.
 7. **The app is QSMxT's page.** `app/` is QSMxT's browser page (`web/` in QSMxT) and QSMxT built
-   for WebAssembly, from the QSMxT commit in `app/qsmxt-rev`: change the app in QSMxT and move
-   that pin. `index.html` is the landing page; `old/` is the previous app, frozen at v0.30.0.
+   for WebAssembly, from the QSMxT release tag (or, between releases, commit) in
+   `app/qsmxt-rev`: change the app in QSMxT and move that pin. `index.html` is the landing page; `old/` is the previous app, frozen at v0.30.0.
    `next.html` (`js/next/`) is a preview whose future is the maintainer's decision.
 8. **Every network request is listed** in the README's "What leaves your browser".
 9. **A run must fit the 4 GiB WebAssembly heap.** Check features that can raise a run's peak by
