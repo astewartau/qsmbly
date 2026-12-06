@@ -9,10 +9,7 @@ export default {
   transform: {},
   collectCoverageFrom: [
     'js/**/*.js',
-    '!js/test/**',
-    '!js/**/index.js',
-    '!js/qsm-worker-pure.js',
-    '!js/qsm-app-romeo.js'
+    '!js/**/index.js'
   ],
   coverageDirectory: 'coverage',
   verbose: true
