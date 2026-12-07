@@ -64,3 +64,4 @@ playwright-report/
 app/*
 !app/qsmxt-rev
 .qsmxt-src/
+.qsmxt-release/

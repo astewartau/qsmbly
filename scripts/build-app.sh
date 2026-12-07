@@ -9,6 +9,11 @@
 #   QSMXT_SRC=DIR    QSMxT checkout to use (default .qsmxt-src, cloned and moved to the pinned rev)
 #   QSMXT_WASM=FILE  an already built qsmxt.wasm for that rev, instead of building it
 #
+# For a release tag the browser build is downloaded from the release instead
+# (qsmxt-<tag>-web-dist.tar.gz and qsmxt-<tag>-wasm32-wasip1-threads.wasm.gz, checked against its
+# SHA256SUMS), so no Rust is needed. A release without them, a commit, QSMXT_SRC or QSMXT_WASM
+# builds from source as before.
+#
 # Only app/qsmxt-rev is tracked; the rest of app/ is this script's output, so ./run.sh serves the
 # app at /app/ locally as well.
 set -euo pipefail
@@ -19,6 +24,25 @@ src="${QSMXT_SRC:-$here/.qsmxt-src}"
 # A QSMxT release tag (vX.Y.Z), or a commit.
 tag=""
 [[ "$rev" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && tag="$rev"
+# The release's browser build, when it has one: the page (web/dist) and qsmxt.wasm.
+from_release() {
+  local dl="$here/.qsmxt-release/$tag" base="https://github.com/QSMxT/QSMxT/releases/download/$tag"
+  local dist="qsmxt-$tag-web-dist.tar.gz" wasm="qsmxt-$tag-wasm32-wasip1-threads.wasm.gz"
+  mkdir -p "$dl"
+  curl -fsSL "$base/SHA256SUMS" -o "$dl/SHA256SUMS" || return 1
+  grep -q " $dist\$" "$dl/SHA256SUMS" && grep -q " $wasm\$" "$dl/SHA256SUMS" || return 1
+  curl -fsSL "$base/$dist" -o "$dl/$dist" && curl -fsSL "$base/$wasm" -o "$dl/$wasm"
+  (cd "$dl" && grep -E " ($dist|$wasm)\$" SHA256SUMS | sha256sum -c --quiet -) \
+    || { echo "build-app.sh: $tag's browser build does not match its SHA256SUMS" >&2; exit 1; }
+  find "$here/app" -mindepth 1 ! -name qsmxt-rev -exec rm -rf {} +
+  tar -xzf "$dl/$dist" -C "$here/app"
+  mkdir -p "$here/app/qsmxt"
+  gunzip -c "$dl/$wasm" > "$here/app/qsmxt/qsmxt.wasm"
+}
+
+if [ -n "$tag" ] && [ -z "${QSMXT_SRC:-}" ] && [ -z "${QSMXT_WASM:-}" ] && from_release; then
+  echo "app/: QSMxT $tag's browser build, from the release"
+else
 if [ -z "${QSMXT_SRC:-}" ]; then
   [ -d "$src/.git" ] || git init --quiet "$src"
   if [ -n "$tag" ]; then
@@ -48,6 +72,7 @@ find "$here/app" -mindepth 1 ! -name qsmxt-rev -exec rm -rf {} +
 cp -r "$src/web/dist/." "$here/app/"
 mkdir -p "$here/app/qsmxt"
 cp "$QSMXT_WASM" "$here/app/qsmxt/qsmxt.wasm"
+fi
 
 # qsmbly's landing page is the front door (no splash of the page's own; its logo goes back there),
 # and a notice says what changed the first time the app opens (js/new-app-notice.js).

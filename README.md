@@ -13,7 +13,7 @@ A complete **Quantitative Susceptibility Mapping (QSM)** pipeline that runs enti
 | Path | What it is |
 |---|---|
 | `/` | The landing page (`index.html`). |
-| `/app/` | QSMbly: [QSMxT](https://github.com/QSMxT/QSMxT)'s browser page (`web/` in QSMxT) with QSMxT itself compiled to WebAssembly, so it runs QSMxT's own pipelines, TUI and outputs in the browser. `scripts/build-app.sh` builds it from the QSMxT release tag or commit in `app/qsmxt-rev`. |
+| `/app/` | QSMbly: [QSMxT](https://github.com/QSMxT/QSMxT)'s browser page (`web/` in QSMxT) with QSMxT itself compiled to WebAssembly, so it runs QSMxT's own pipelines, TUI and outputs in the browser. `scripts/build-app.sh` builds it from the QSMxT release tag or commit in `app/qsmxt-rev` (for a release, from its attached browser build, so no Rust is compiled). |
 | `/old/` | The previous QSMbly, frozen as v0.30.0 deployed it (the `site-v0.30.0` tag of the Pages branch). |
 | `/next.html` | A preview of a new workspace for the previous app. |
 
