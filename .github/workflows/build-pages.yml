@@ -168,7 +168,6 @@ jobs:
           ./scripts/publish-pages.sh \
             --source deploy \
             --remote "https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}.git" \
-            --domain qsmbly.neurodesk.org \
             --noindex staging \
             --message "$MESSAGE" \
             ${ARGS[@]+"${ARGS[@]}"}

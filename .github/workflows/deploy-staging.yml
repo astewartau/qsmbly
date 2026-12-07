@@ -1,6 +1,6 @@
 name: Deploy staging
 
-# Publishes the staging branch to qsmbly.neurodesk.org/staging on every push, so what is on the
+# Publishes the staging branch to astewartau.github.io/qsmbly/staging on every push, so what is on the
 # branch is what is on the staging site. The released site at the root is untouched: it still only
 # moves when a release is published (deploy.yml).
 

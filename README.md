@@ -6,7 +6,7 @@
 
 A complete **Quantitative Susceptibility Mapping (QSM)** pipeline that runs entirely in your web browser using WebAssembly. No installation, no backend servers, no data uploads — just pure client-side MRI processing.
 
-[ACCESS QSMbly HERE](https://qsmbly.neurodesk.org/)
+[ACCESS QSMbly HERE](https://astewartau.github.io/qsmbly/)
 
 ## The site
 
@@ -61,7 +61,7 @@ QSMbly's QSM algorithms are provided by [QSM.rs](https://github.com/astewartau/Q
 ## Quick Start
 
 ### Option 1: Use Online
-1. Visit [qsmbly.neurodesk.org](https://qsmbly.neurodesk.org/)
+1. Visit [astewartau.github.io/qsmbly](https://astewartau.github.io/qsmbly/)
 2. Upload DICOM files or NIfTI magnitude/phase images
 3. Set acquisition parameters (Echo Time, Field Strength)
 4. Run the pipeline
@@ -136,8 +136,8 @@ an independent subtree:
 
 | | URL | Deployed from | When |
 |---|---|---|---|
-| Release | [qsmbly.neurodesk.org](https://qsmbly.neurodesk.org/) | `main` | a GitHub release is published |
-| Staging | [qsmbly.neurodesk.org/staging](https://qsmbly.neurodesk.org/staging/) | `staging` | every push to the branch |
+| Release | [astewartau.github.io/qsmbly](https://astewartau.github.io/qsmbly/) | `main` | a GitHub release is published |
+| Staging | [astewartau.github.io/qsmbly/staging](https://astewartau.github.io/qsmbly/staging/) | `staging` | every push to the branch |
 
 The intended flow is: open feature PRs against `staging`, look at the result on the staging site,
 then PR `staging` into `main` and cut a release from there. A staging deploy never touches the
