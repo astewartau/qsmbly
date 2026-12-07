@@ -1,6 +1,6 @@
 name: Build and Deploy
 
-# Publishes the released site to the root of qsmbly.neurodesk.org, and leaves the staging subtree
+# Publishes the released site to the root of astewartau.github.io/qsmbly, and leaves the staging subtree
 # alone. Staging is deployed separately by deploy-staging.yml, on every push to the staging branch.
 
 on:

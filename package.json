@@ -2,7 +2,7 @@
   "name": "qsmbly",
   "version": "0.0.0",
   "description": "Quantitative Susceptibility Mapping in WebAssembly",
-  "homepage": "https://qsmbly.neurodesk.org",
+  "homepage": "https://astewartau.github.io/qsmbly/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/astewartau/qsmbly.git"

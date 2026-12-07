@@ -27,7 +27,6 @@
 #   --keep NAME         when publishing the root, a top-level entry to preserve (repeatable)
 #   --prune-unknown     allow a root deploy to delete top-level entries it neither builds nor keeps
 #   --branch NAME       Pages branch (default: gh-pages)
-#   --domain HOST       written to CNAME at the branch root; Pages reads the custom domain there
 #   --noindex PATH      written to robots.txt at the branch root as a Disallow rule (repeatable)
 #   --message TEXT      commit message
 #   --attempts N        tries before giving up when another deploy keeps winning (default: 3)
@@ -39,7 +38,6 @@ SOURCE=""
 REMOTE=""
 SUBTREE=""
 BRANCH="gh-pages"
-DOMAIN=""
 MESSAGE="Deploy"
 ATTEMPTS=3
 DRY_RUN=0
@@ -56,7 +54,6 @@ while [ $# -gt 0 ]; do
         --subtree)  SUBTREE="${2#/}"; SUBTREE="${SUBTREE%/}"; shift 2 ;;
         --keep)     KEEP+=("$2"); shift 2 ;;
         --branch)   BRANCH="$2"; shift 2 ;;
-        --domain)   DOMAIN="$2"; shift 2 ;;
         --noindex)  NOINDEX+=("${2#/}"); shift 2 ;;
         --message)  MESSAGE="$2"; shift 2 ;;
         --attempts) ATTEMPTS="$2"; shift 2 ;;
@@ -150,9 +147,9 @@ publish_once() {
     # deployed tree has none today, but nothing guarantees a future dependency won't.
     touch .nojekyll
 
-    if [ -n "$DOMAIN" ]; then
-        echo "$DOMAIN" > CNAME
-    fi
+    # The site has no custom domain: it is served at <owner>.github.io/<repo>/. A CNAME file at
+    # the branch root would claim one for it, so remove any left by an earlier deploy.
+    rm -f CNAME
     if [ ${#NOINDEX[@]} -gt 0 ]; then
         # robots.txt is only honoured at the site root, so it cannot live inside a subtree.
         {
