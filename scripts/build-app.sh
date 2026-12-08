@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds app/, QSMbly itself: QSMxT's browser page (its committed web/dist) and qsmxt.wasm (QSMxT
+# Builds app/, QSMbly itself: QSMxT's browser page (its web/dist) and qsmxt.wasm (QSMxT
 # for wasm32-wasip1-threads with SIMD, built by QSMxT's web/scripts/build-qsmxt-wasm.sh), both
 # from the QSMxT release tag or commit in app/qsmxt-rev. The page runs QSMxT in the browser when served
 # statically, as here. The landing page (index.html) links to it; the previous app is at old/.
@@ -11,8 +11,9 @@
 #
 # For a release tag the browser build is downloaded from the release instead
 # (qsmxt-<tag>-web-dist.tar.gz and qsmxt-<tag>-wasm32-wasip1-threads.wasm.gz, checked against its
-# SHA256SUMS), so no Rust is needed. A release without them, a commit, QSMXT_SRC or QSMXT_WASM
-# builds from source as before.
+# SHA256SUMS), so no Rust or Node is needed. A release without them, a commit, QSMXT_SRC or
+# QSMXT_WASM builds from source: the page with Node (npm), unless the checkout has web/dist in git
+# (QSMxT committed it until it moved to building it in CI and releases).
 #
 # Only app/qsmxt-rev is tracked; the rest of app/ is this script's output, so ./run.sh serves the
 # app at /app/ locally as well.
@@ -66,6 +67,11 @@ fi
 if [ -z "${QSMXT_WASM:-}" ]; then
   (cd "$src" && { rustup toolchain install >/dev/null 2>&1 || true; } && bash web/scripts/build-qsmxt-wasm.sh)
   QSMXT_WASM="$src/web/public/qsmxt/qsmxt.wasm"
+fi
+
+if ! git -C "$src" ls-files --error-unmatch web/dist/index.html >/dev/null 2>&1; then
+  rm -rf "$src/web/dist"
+  npm --prefix "$src/web" ci && npm --prefix "$src/web" run build
 fi
 
 find "$here/app" -mindepth 1 ! -name qsmxt-rev -exec rm -rf {} +
