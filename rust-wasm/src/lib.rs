@@ -902,7 +902,7 @@ pub fn vasculature_mask_wasm_with_progress(
         sphere_radius,
         frangi_scale_range: [frangi_scale_min, frangi_scale_max],
         frangi_scale_ratio,
-        frangi_c,
+        frangi_c: qsm_core::utils::vasculature::FrangiC::Absolute(frangi_c),
     };
 
     let grid = qsm_core::Grid::new(nx, ny, nz, 1.0, 1.0, 1.0);
@@ -1037,7 +1037,7 @@ pub fn qsmart_adjust_offset_wasm(
     );
 
     console_log!("WASM QSMART offset adjustment complete");
-    Ok(result)
+    Ok(result.chi)
 }
 
 // ============================================================================

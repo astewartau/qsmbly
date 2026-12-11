@@ -196,7 +196,7 @@ pub fn apply_recommendation(
     let pick: Option<Value> = pick_json
         .map(|p| serde_json::from_str(p).map_err(|e| format!("{rule}: not a JSON value: {e}")))
         .transpose()?;
-    rec::apply(&mut config, rule, pick.as_ref())?;
+    rec::apply(&mut config, rule, pick.as_ref(), &qsmxt_engine::recommendations::Facts::default())?;
     to_json(&config)
 }
 
@@ -375,7 +375,7 @@ pub fn keep_findings_wasm(config_json: &str, findings_json: &str) -> Result<Stri
 /// Refused, with each reason, if any could not be applied.
 pub fn apply_all(config_json: &str, findings_json: &str) -> Result<String, String> {
     let mut config = parse_config(config_json)?;
-    let settled = rec::apply_all(&mut config, &parse_findings(findings_json)?)?;
+    let settled = rec::apply_all(&mut config, &parse_findings(findings_json)?, &qsmxt_engine::recommendations::Facts::default())?;
     let config: Value = serde_json::to_value(&config).map_err(|e| e.to_string())?;
     Ok(json!({ "config": config, "settled": settled }).to_string())
 }
