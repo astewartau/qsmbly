@@ -46,7 +46,10 @@ make it there and move qsmbly's pin; never work around it here.
    `next.html` (`js/next/`) is a preview whose future is the maintainer's decision.
 8. **Every network request is listed** in the README's "What leaves your browser".
 9. **A run must fit the 4 GiB WebAssembly heap.** Check features that can raise a run's peak by
-   measuring (below); a wrong estimate is fixed in QSMxT or QSM.rs.
+   measuring (below); a wrong estimate is fixed in QSMxT or QSM.rs. Known limits: SynthSeg on a
+   whole volume does not fit and runs in windows (QSM.rs `segment::synthseg`); the deep-learning
+   inversions run in tiles (QSM.rs `inversion::tiled`); FANSI-TGV does not fit on a typical
+   whole-brain scan (QSMxT `memory.rs`, 5.7 GB on its example data).
 
 ## Code conventions
 
