@@ -1,0 +1,63 @@
+# /scratch/user/uqaste15/src/qsmbly-probe-v10/ @ d2afebc1b590d5cb016d0ade8782e9f25a44e7ac []
+diff --git a/rust-wasm/Cargo.lock b/rust-wasm/Cargo.lock
+index d119628..878e6a5 100644
+--- a/rust-wasm/Cargo.lock
++++ b/rust-wasm/Cargo.lock
+@@ -854,7 +854,7 @@ dependencies = [
+ [[package]]
+ name = "qsm-core"
+ version = "0.0.0"
+-source = "git+https://github.com/stebo85/QSM.rs.git?rev=30df24f8e2c4892bacf6e1be8c4c85ae1d772dd4#30df24f8e2c4892bacf6e1be8c4c85ae1d772dd4"
++source = "git+https://github.com/astewartau/QSM.rs.git?tag=v0.39.0#42ab620190ad315c9dcf7aa8ec4a036402002b7e"
+ dependencies = [
+  "bytemuck",
+  "delaunator",
+@@ -889,7 +889,7 @@ dependencies = [
+ [[package]]
+ name = "qsmxt-config"
+ version = "0.0.0"
+-source = "git+https://github.com/QSMxT/QSMxT.git?tag=v9.22.0#9bffc6e726b09670a68790c71643cca811c5dfa9"
++source = "git+https://github.com/QSMxT/QSMxT.git?tag=v10.0.0#544ef94708904ec84e4f20128a22e99568e08687"
+ dependencies = [
+  "qsm-core",
+  "serde",
+@@ -1151,6 +1151,7 @@ version = "1.0.151"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
+ dependencies = [
++ "indexmap",
+  "itoa",
+  "memchr",
+  "serde",
+diff --git a/rust-wasm/Cargo.toml b/rust-wasm/Cargo.toml
+index 129b62f..744533c 100644
+--- a/rust-wasm/Cargo.toml
++++ b/rust-wasm/Cargo.toml
+@@ -24,12 +24,12 @@ debug-log = []
+ [dependencies]
+ # Core QSM algorithms. `parallel` (rayon) is enabled via our own `parallel` feature for
+ # threaded wasm builds; plain builds stay single-threaded.
+-qsm-core = { git = "https://github.com/astewartau/QSM.rs.git", tag = "v0.38.0" }
++qsm-core = { git = "https://github.com/astewartau/QSM.rs.git", tag = "v0.39.0" }
+ 
+ # Pipeline configuration, command generation, methods text.
+ # qsmxt-config's canonical home is the QSMxT/QSMxT workspace (the old
+ # astewartau/qsmxt.rs repo is being retired).
+-qsmxt-config = { git = "https://github.com/QSMxT/QSMxT.git", tag = "v9.22.0" }
++qsmxt-config = { git = "https://github.com/QSMxT/QSMxT.git", tag = "v10.0.0" }
+ 
+ # WASM bindings
+ # getrandom (pulled by tract-onnx) needs an explicit browser-crypto backend on wasm32. Since
+@@ -42,12 +42,6 @@ js-sys = "0.3"
+ serde_json = "1"
+ console_error_panic_hook = { version = "0.1", optional = true }
+ 
+-# RS2-Net rodent brain extraction (qsm_core::bet::rs2_net) is in review upstream
+-# (astewartau/QSM.rs#126). Until it is released, take qsm-core — for us *and* for qsmxt-config,
+-# which pins the same v0.38.0 — from v0.38.0 plus that one commit, so the crate graph still has a
+-# single qsm-core. Once released: bump the tag above (and qsmxt-config's) and drop this patch.
+-[patch."https://github.com/astewartau/QSM.rs.git"]
+-qsm-core = { git = "https://github.com/stebo85/QSM.rs.git", rev = "30df24f8e2c4892bacf6e1be8c4c85ae1d772dd4" }
+ 
+ [dev-dependencies]
+ wasm-bindgen-test = "0.3"

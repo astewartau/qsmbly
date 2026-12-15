@@ -1,0 +1,27 @@
+# /scratch/user/uqaste15/src/qsmbly-wt-g2-rebase/ @ bb8f70bb6b37feeca9dddf97aaca82bb94be27cb [next-run-record-rebase]
+diff --git a/rust-wasm/Cargo.lock b/rust-wasm/Cargo.lock
+index 9ea62d5..66b8370 100644
+--- a/rust-wasm/Cargo.lock
++++ b/rust-wasm/Cargo.lock
+@@ -938,7 +938,7 @@ dependencies = [
+ [[package]]
+ name = "qsmxt-engine"
+ version = "0.0.0"
+-source = "git+https://github.com/QSMxT/QSMxT.git?rev=c057e7464b572654e737715313aa63d5ba950425#c057e7464b572654e737715313aa63d5ba950425"
++source = "git+https://github.com/QSMxT/QSMxT.git?rev=69d0b0474da11f4bba6f5e59f5e4145715c90439#69d0b0474da11f4bba6f5e59f5e4145715c90439"
+ dependencies = [
+  "getrandom",
+  "log",
+diff --git a/rust-wasm/Cargo.toml b/rust-wasm/Cargo.toml
+index 482a3c6..d0ab239 100644
+--- a/rust-wasm/Cargo.toml
++++ b/rust-wasm/Cargo.toml
+@@ -28,7 +28,7 @@ debug-log = []
+ # features, so qsmbly always runs the same qsm-core QSMxT was built and tested against.
+ # Pinned by commit on QSMxT main until a QSMxT release includes QSMxT/QSMxT#331; then it moves to a
+ # release tag, which the bump-qsmxt-engine workflow maintains.
+-qsmxt-engine = { git = "https://github.com/QSMxT/QSMxT.git", rev = "c057e7464b572654e737715313aa63d5ba950425" }
++qsmxt-engine = { git = "https://github.com/QSMxT/QSMxT.git", rev = "69d0b0474da11f4bba6f5e59f5e4145715c90439" }
+ 
+ # WASM bindings
+ wasm-bindgen = "0.2"
