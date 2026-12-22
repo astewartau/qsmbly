@@ -509,17 +509,17 @@ pub fn command_wasm(config_json: &str) -> Result<String, JsValue> {
     command(config_json).map_err(js_err)
 }
 
-/// `config` as a QSMxT configuration file: with `selected`, only the chosen background-removal
-/// and inversion algorithms' tables (`PipelineConfig::to_toml_selected`); without, every setting,
-/// as `qsmxt run` writes `pipeline_config.toml` (`to_toml`).
+/// `config` as a QSMxT configuration file: with `selected`, the settings its pipeline uses
+/// (`PipelineConfig::used_table`, the body of the settings file `qsmxt run` writes); without,
+/// every setting (`to_toml`).
 pub fn config_to_toml(config_json: &str, selected: bool) -> Result<String, String> {
     let config = parse_config(config_json)?;
-    let toml = if selected {
-        config.to_toml_selected()
+    if selected {
+        let table = config.used_table().map_err(|e| e.to_string())?;
+        toml::to_string_pretty(&table).map_err(|e| e.to_string())
     } else {
-        config.to_toml()
-    };
-    toml.map_err(|e| e.to_string())
+        config.to_toml().map_err(|e| e.to_string())
+    }
 }
 
 /// [`config_to_toml`].

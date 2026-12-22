@@ -1,6 +1,6 @@
 /**
  * The Command tab: the `qsmxt run` command for the current settings (qsmxt-engine
- * `generate_command`) and the settings as a QSMxT settings file (`to_toml_selected`), each to
+ * `generate_command`) and the settings as a QSMxT settings file (the settings the pipeline uses, `used_table`), each to
  * copy or save, and reading a settings file back (`from_toml_migrating`) as one undoable change.
  *
  * @typedef {import('../store/session.js').Session} Session

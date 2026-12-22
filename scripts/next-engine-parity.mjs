@@ -49,6 +49,8 @@ publish = false
 qsmxt-engine = { path = ${JSON.stringify(resolve(checkout, 'crates', 'qsmxt-engine'))} }
 # As the bindings parse JSON (rust-wasm/Cargo.toml): every float the browser sends arrives exact.
 serde_json = { version = "1", features = ["float_roundtrip"] }
+# The settings file's table written as TOML, as rust-wasm writes it.
+toml = "0.8"
 
 [[bin]]
 name = "oracle"

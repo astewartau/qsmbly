@@ -2,7 +2,7 @@
  * The seams for the Pipeline and Command tabs: the run's graph (qsmxt-engine
  * `pipeline_graph::pipeline_graph` and `PipelineGraph::to_mermaid`), its methods text sentence by
  * sentence (`methods::methods_structured`), its `qsmxt run` command
- * (`generate_command`), its settings file (`PipelineConfig::to_toml_selected`, `to_toml`,
+ * (`generate_command`), its settings file (`PipelineConfig::used_table`, `to_toml`,
  * `to_toml_changed`) and reading a
  * settings file back (`PipelineConfig::from_toml_migrating`).
  *
@@ -60,7 +60,7 @@
  * @typedef {{ command: string }} CommandResult
  * @typedef {{ toml: string }} TomlResult
  * @typedef {'selected' | 'full' | 'changed'} TomlForm - which settings a settings file holds: those
- *   of the chosen algorithms (`to_toml_selected`, the default), every one (`to_toml`, as `qsmxt
+ *   the pipeline uses (`used_table`, the default), every one (`to_toml`, as `qsmxt
  *   run` writes `pipeline_config.toml`), or only those that differ from QSMxT's defaults
  *   (`to_toml_changed`)
  * @typedef {{ config: PipelineConfig, warnings: string[] }} ImportResult

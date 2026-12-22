@@ -1362,19 +1362,6 @@ pub fn config_json_to_toml_wasm(config_json: &str, mask_section: &str) -> Result
         .map_err(|e| js_err(format!("could not serialize config to TOML: {e}")))
 }
 
-/// Like config_json_to_toml_wasm, but prunes inversion/bg_removal to the selected
-/// algorithm only (the omitted ones round-trip as defaults). For the downloadable
-/// settings file. Throws on failure.
-#[wasm_bindgen]
-pub fn config_json_to_toml_selected_wasm(
-    config_json: &str,
-    mask_section: &str,
-) -> Result<String, JsValue> {
-    config_from_json(config_json, mask_section)?
-        .to_toml_selected()
-        .map_err(|e| js_err(format!("could not serialize config to TOML: {e}")))
-}
-
 /// Generate a qsmxt CLI command from a config (JSON + mask string). Throws on failure.
 #[wasm_bindgen]
 pub fn generate_command_wasm(config_json: &str, mask_section: &str) -> Result<String, JsValue> {

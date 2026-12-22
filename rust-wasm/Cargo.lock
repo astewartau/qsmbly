@@ -933,6 +933,7 @@ dependencies = [
  "log",
  "qsmxt-engine",
  "serde_json",
+ "toml",
  "wasm-bindgen",
  "wasm-bindgen-rayon",
  "wasm-bindgen-test",
