@@ -40,6 +40,8 @@ js-sys = "0.3"
 # slightly different grid.
 serde_json = { version = "1", features = ["float_roundtrip"] }
 log = "0.4"
+# The settings file's table (qsmxt-engine's `used_table`) written as TOML; the version qsmxt-engine uses.
+toml = "0.8"
 console_error_panic_hook = { version = "0.1", optional = true }
 
 [dev-dependencies]

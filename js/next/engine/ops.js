@@ -149,7 +149,7 @@ export function engineOps(wasm) {
     methodsAfter: (config, f, record) => JSON.parse(call(wasm.methods_for_run_wasm, json(config), json(f), record)),
     /** The `qsmxt run` command. @param {PipelineConfig} config @returns {string} */
     command: (config) => call(wasm.command_wasm, json(config)),
-    /** The config as a QSMxT configuration file; `selected`: only the chosen algorithms' tables. */
+    /** The config as a QSMxT configuration file; `selected`: the settings the pipeline uses. */
     toToml: (config, selected = true) => call(wasm.config_to_toml_wasm, json(config), selected),
     /**
      * Every setting, as `qsmxt run` writes `pipeline_config.toml` (`to_toml`). Its own op, outside

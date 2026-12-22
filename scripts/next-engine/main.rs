@@ -183,7 +183,7 @@ fn case(c: &Value, facts: &ScanFacts, versions: &Value) -> Result<Value, String>
         "pruned": schema::prune_hidden(&config, &view_facts),
         "plan": plan(&config, facts),
         "command": qsmxt_engine::generate_command(&config),
-        "toml": config.to_toml_selected().map_err(|e| e.to_string())?,
+        "toml": toml::to_string_pretty(&config.used_table().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?,
         "graph": graph_json,
         "methods": serde_json::to_value(&methods).map_err(|e| e.to_string())?,
         "keys": answer(keys(&config, facts, c)),

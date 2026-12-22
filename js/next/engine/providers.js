@@ -3,7 +3,7 @@
  * on the live engine: the graph (`pipeline_graph` with its Mermaid text; after a run, given its
  * record, `pipeline_graph_after`), the methods text sentence by sentence (`methods_structured`;
  * after a run, `methods_for_run`), the `qsmxt run`
- * command, the settings file (`to_toml_selected`) and reading one back (`from_toml_migrating`,
+ * command, the settings file (the settings the pipeline uses, `used_table`) and reading one back (`from_toml_migrating`,
  * then the browser profile). Wiring the tabs live is one line in main.js:
  * `const providers = engineProviders(engine);` in place of the recorded ones.
  *

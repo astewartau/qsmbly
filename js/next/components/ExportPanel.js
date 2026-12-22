@@ -162,8 +162,8 @@ function CommandExport({ text, error, versions }) {
 }
 
 /**
- * The settings file: only the settings that differ from QSMxT's defaults, or every setting of the
- * chosen algorithms.
+ * The settings file: only the settings that differ from QSMxT's defaults, or every setting the pipeline
+ * uses.
  * @param {{ config: Record<string, any>, providers: Providers }} props
  */
 function TomlExport({ config, providers }) {
@@ -182,7 +182,7 @@ function TomlExport({ config, providers }) {
         <label><input type="radio" name="toml-form" checked=${form === 'changed'} onChange=${() => setForm('changed')} />
           Only the settings that differ from QSMxT's defaults</label>
         <label><input type="radio" name="toml-form" checked=${form === 'selected'} onChange=${() => setForm('selected')} />
-          Every setting of the chosen algorithms</label>
+          Every setting the pipeline uses</label>
       </fieldset>
       <pre class="code toml" data-testid="export-toml">${toml.value ? text : toml.error ? '' : '…'}</pre>
       ${toml.value && !text.trim() && html`<p class="export-note" data-testid="export-toml-empty">Every setting is QSMxT's default: the file is empty.</p>`}
